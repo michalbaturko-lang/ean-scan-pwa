@@ -1,0 +1,93 @@
+// Shared zone positions for all phones. Storage-agnostic: `store` has get(key) → object|null,
+// add(key, object) → writes only if the key is new (never overwrites), list(prefix) → keys.
+// Every scan is its own record "scan/<time>_<id>" (append only); positions are computed from them.
+import {validEan} from '../src/core.js';
+
+const ZONE = /^[A-Z]{1,2}[1-9]\d{0,2}$/, ID = /^[A-Za-z0-9-]{8,64}$/, PLAN = /^[a-z0-9-]{3,40}$/;
+export const MAX_BATCH = 500;
+
+// Constant-time comparison of the warehouse code (sent by phones as header x-sklad-kod).
+export function codeOk(given, expected) {
+  if (typeof expected !== 'string' || expected.length < 6 || typeof given !== 'string') return false;
+  const a = new TextEncoder().encode(given), b = new TextEncoder().encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i % a.length] ?? 0) ^ (b[i % b.length] ?? 0);
+  return diff === 0 && a.length > 0;
+}
+
+// Accepts only well-formed zone scans; returns {ok, rejected}. Unknown fields are dropped (no photos, no positions).
+export function validScans(body) {
+  if (!Array.isArray(body)) throw new RangeError('Očekávám pole scanů.');
+  if (body.length > MAX_BATCH) throw new RangeError(`Najednou nejvýš ${MAX_BATCH} scanů.`);
+  const ok = [], rejected = [];
+  for (const s of body) {
+    const at = typeof s?.at === 'string' && !Number.isNaN(Date.parse(s.at)) ? new Date(s.at).toISOString() : null;
+    const good = s && ID.test(s.id ?? '') && validEan(String(s.ean ?? '')) && ZONE.test(s.zone ?? '') && Number.isInteger(s.cell) && s.cell >= 3 && s.cell <= 10
+      && at && Date.parse(at) <= Date.now() + 5 * 60e3 && PLAN.test(s.planId ?? '') && (s.deviceId === undefined || ID.test(s.deviceId));
+    if (good) ok.push({id: s.id, ean: s.ean, zone: s.zone, cell: s.cell, at, planId: s.planId, deviceId: s.deviceId ?? null});
+    else rejected.push(typeof s?.id === 'string' ? s.id.slice(0, 64) : null);
+  }
+  return {ok, rejected};
+}
+
+const keyOf = s => `scan/${s.at}_${s.id}`;
+export async function saveScans(store, scans, receivedAt = new Date().toISOString()) {
+  let added = 0;
+  for (const s of scans) if (await store.add(keyOf(s), {...s, receivedAt})) added++;
+  return {added, duplicates: scans.length - added};
+}
+
+// ean → [{zone, at, count}] newest first, for one floor plan and zone size. A summary record caches the result up to
+// the last processed key; only newer scans are read on each request (the summary can always be rebuilt from scans).
+export async function positions(store, {planId, cell}) {
+  const summaryKey = `souhrn/${planId}/${cell}`;
+  const summary = (await store.get(summaryKey)) || {upTo: '', items: {}, scans: 0};
+  const keys = (await store.list('scan/')).filter(k => k > summary.upTo).sort();
+  for (const key of keys) {
+    const s = await store.get(key);
+    if (!s || s.planId !== planId || s.cell !== cell) continue;
+    const zones = summary.items[s.ean] ??= [];
+    const hit = zones.find(z => z.zone === s.zone);
+    if (hit) { hit.count++; if (s.at > hit.at) hit.at = s.at; } else zones.push({zone: s.zone, at: s.at, count: 1});
+    zones.sort((a, b) => b.at.localeCompare(a.at));
+    summary.scans++;
+  }
+  if (keys.length) { summary.upTo = keys.at(-1); await store.put(summaryKey, summary); }
+  return {generatedAt: new Date().toISOString(), planId, cell, scans: summary.scans, items: summary.items};
+}
+
+// HTTP layer shared by the Netlify functions and the local test server.
+const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'}});
+export async function handle(request, store, expectedCode) {
+  if (!expectedCode) return json(503, {error: 'Sdílení není nastavené (chybí kód skladu na serveru).'});
+  if (!codeOk(request.headers.get('x-sklad-kod') || '', expectedCode)) return json(401, {error: 'Neplatný kód skladu.'});
+  const url = new URL(request.url);
+  try {
+    if (request.method === 'POST' && url.pathname.endsWith('/api/scany')) {
+      if (Number(request.headers.get('content-length') || 0) > 200_000) return json(413, {error: 'Příliš velký požadavek.'});
+      const {ok, rejected} = validScans(await request.json());
+      const result = await saveScans(store, ok);
+      return json(200, {...result, accepted: ok.map(s => s.id), rejected});
+    }
+    if (request.method === 'GET' && url.pathname.endsWith('/api/polohy')) {
+      const planId = url.searchParams.get('plan') || '', cell = Number(url.searchParams.get('bunka'));
+      if (!PLAN.test(planId) || !Number.isInteger(cell) || cell < 3 || cell > 10) return json(400, {error: 'Chybí půdorys nebo velikost zóny.'});
+      return json(200, await positions(store, {planId, cell}));
+    }
+    return json(405, {error: 'Nepodporovaná metoda.'});
+  } catch (error) {
+    return json(error instanceof RangeError || error instanceof SyntaxError ? 400 : 500, {error: error instanceof RangeError || error instanceof SyntaxError ? error.message : 'Chyba serveru.'});
+  }
+}
+
+// In-memory store for tests and the local server.
+export function memoryStore() {
+  const data = new Map();
+  return {
+    data,
+    async get(key) { return data.has(key) ? structuredClone(data.get(key)) : null; },
+    async add(key, value) { if (data.has(key)) return false; data.set(key, structuredClone(value)); return true; },
+    async put(key, value) { data.set(key, structuredClone(value)); },
+    async list(prefix) { return [...data.keys()].filter(k => k.startsWith(prefix)); },
+  };
+}

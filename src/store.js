@@ -1,6 +1,11 @@
-let database;
+let database, opened;
+// Every read and write waits for the database to open (on some iPhones that takes seconds), instead of failing.
+const ready = new Promise((resolve, reject) => { opened = {resolve, reject}; });
+ready.catch(() => {});
+const waitReady = () => Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(Error('Úložiště telefonu neodpovídá. Zavřete všechna okna aplikace a otevřete ji znovu.')), 20000))]);
+const after = fn => async (...args) => { if (!database) await waitReady(); return fn(...args); };
 export function openStore() {
-  return new Promise((resolve, reject) => {
+  const opening = new Promise((resolve, reject) => {
     const request = indexedDB.open('ean-scan', 1);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -10,8 +15,10 @@ export function openStore() {
     request.onsuccess = () => { database = request.result; resolve(); };
     request.onerror = () => reject(request.error);
   });
+  opening.then(opened.resolve, opened.reject);
+  return opening;
 }
-export function saveScan(scan) {
+function saveScanNow(scan) {
   return new Promise((resolve, reject) => {
     const tx = database.transaction('scans', 'readwrite');
     tx.objectStore('scans').add(scan);
@@ -20,14 +27,14 @@ export function saveScan(scan) {
     tx.onabort = () => reject(tx.error || Error('Uložení přerušeno'));
   });
 }
-export function allScans() {
+function allScansNow() {
   return new Promise((resolve, reject) => {
     const req = database.transaction('scans').objectStore('scans').index('at').getAll();
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-export function deviceIdentity() {
+function deviceIdentityNow() {
   return new Promise((resolve, reject) => {
     const tx = database.transaction('meta', 'readwrite');
     const store = tx.objectStore('meta');
@@ -38,15 +45,24 @@ export function deviceIdentity() {
     tx.onerror = () => reject(tx.error);
   });
 }
-export function getMeta(key) {
+function getMetaNow(key) {
   return new Promise((resolve,reject)=>{
     const req=database.transaction('meta').objectStore('meta').get(key);
     req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
   });
 }
-export function setMeta(key,value) {
+function metaKeysNow() {
+  return new Promise((resolve,reject)=>{
+    const req=database.transaction('meta').objectStore('meta').getAllKeys();
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+}
+function setMetaNow(key,value) {
   return new Promise((resolve,reject)=>{
     const tx=database.transaction('meta','readwrite');tx.objectStore('meta').put(value,key);
     tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error || Error('Zápis přerušen'));
   });
 }
+
+export const saveScan = after(saveScanNow), allScans = after(allScansNow), deviceIdentity = after(deviceIdentityNow),
+  getMeta = after(getMetaNow), metaKeys = after(metaKeysNow), setMeta = after(setMetaNow);

@@ -15,7 +15,20 @@ Aktuální zdrojová verze: **0.4.0**. Samostatný statický web, bez účtu neb
 
 Stejný držený EAN se průběžně neopakuje. Další kus se stejným EANem vyžaduje oddálení štítku a opětovné přiblížení. Ruční zadání i externí čtečka rovněž vyžadují spuštěnou kameru pro fotku regálu.
 
-## Orientační mapa bez GPS
+## Zóny garáže (v0.5)
+
+Poloha bez GPS: sklad (47,6 × 44,1 m s výřezem 5,6 × 22,1 m v jihozápadním rohu, podle přibližného výkresu `sklad cca blue print.dxf` z 24. 11. 2026) je rozdělený na zóny přibližně 5 m (velikost lze změnit: 3–10 m). Čáry mřížky vedou po rozích stěn a středem dlouhých vnitřních pásů z výkresu (vnitřní zdi asi 1 m silné, 2. verze výkresu z 24. 11. 2026; list zóny u zdi patří na tu stranu zdi, kde zóna leží); úseky mezi nimi se dělí rovnoměrně, takže žádná zóna nepřečnívá přes stěnu a nevznikají úzké proužky (u 5 m: 68 zón asi 5,3 × 5,5 m). **Vchod je v jižní stěně vlevo, mezi A1 a A2.** Každá řada se čísluje zleva (od západu) doprava: řady A … D mají kvůli výřezu 8 zón (A1 … A8), řady E … H 9 zón (E1 … E9, E1 u západní stěny). Písmena rostou od jižní stěny dozadu na sever (A … H).
+
+1. „Listy zón k tisku“ (`zony.html?bunka=5`) vytvoří přehled a jeden list A4 s QR kódem na každou zónu. Listy nalepit na stěnu nebo sloup uvnitř zóny.
+2. Při práci nejdřív naskenovat list zóny (trojité pípnutí). Další EANy se uloží do této zóny, dokud se nenaskenuje jiná. QR zóny sám scan nevytváří.
+3. Bez listu: „Jsem tady“ a klepnout do mapy. Zóna se dopočítá z místa.
+4. „Kde je EAN“ ukáže všechna místa, kde se EAN skenoval, s počtem a časem posledního scanu v každé zóně (jeden druh regálu bývá na více místech). Po přestěhování krabice ji naskenujte znovu; starší záznamy zůstávají a jsou poznat podle času.
+
+Zóna platí do dalšího listu i při přepnutí aplikace. Po znovunačtení stránky se musí potvrdit znovu. Po 20 minutách se odznak zóny zbarví a zeptá se, zda je obsluha stále na místě. CSV má nový poslední sloupec `zone` a `location_method` může být `zone`. List pro jinou velikost mřížky aplikace odmítne. Předchozí zkušební mapa se při prvním spuštění archivuje v úložišti (`garageMapArchive:<id>`), nemaže se; staré scany si nechávají své souřadnice.
+
+Odhad z kroků zůstává jako experiment; v garáži s kovovými regály je nepřesný a každý list zóny polohu zpřesní.
+
+## Orientační mapa bez GPS (experiment, původní popis)
 
 V „Mapa garáže“ zapnout senzory pohybu, namířit telefon ve směru, který má být na mapě nahoru, a potvrdit směr. Odhad kombinuje detekované kroky, nastavitelnou délku kroku a směr telefonu. „Opravit polohu“ a klepnutí do mapy nastaví polohu pro další scany; starší záznamy se nemění. Při vypnutém odhadu lze používat pevnou ruční polohu.
 
@@ -57,6 +70,7 @@ Prohlížečové testy používají Playwright a simulovanou kameru/senzory:
 EAN_TEST_URL=http://127.0.0.1:4173 node tests/browser.mjs
 EAN_TEST_URL=http://127.0.0.1:4173 node tests/map-browser.mjs
 EAN_TEST_URL=http://127.0.0.1:4173 node tests/shelf-browser.mjs
+EAN_TEST_URL=http://127.0.0.1:4173 node tests/zones-browser.mjs
 ```
 
 Testy mají cestu k Chrome na macOS v `executablePath`; na jiném počítači je potřeba ji upravit. Ověřují dekódování EANu, pozdější celkový snímek regálu, plánování zvukových signálů, zápis/export, ruční korekce, obnovení/offline režim a zachování starších dat. Simulované testy neprokazují fyzickou přesnost mapy, ostrost fotek ani slyšitelnost na konkrétním telefonu.
@@ -68,3 +82,30 @@ Data zůstávají místní. Pravidelně exportovat ZIP: smazání dat prohlíže
 CSV obsahuje identifikátor scanu, EAN, čas načtení, identifikátor úložiště zařízení, zdroj, případnou mapovou polohu a odkaz na fotografii. Fotky jsou v ZIP pod `fotky/<scan_id>.jpg`. Čas a poloha scanu se zachycují při načtení EANu; fotografie má samostatný pozdější čas. Při importu CSV nastavit EAN jako text, aby zůstaly zachované úvodní nuly.
 
 Podrobný původ a historie ověřování: [docs/IMPLEMENTATION-HISTORY.md](docs/IMPLEMENTATION-HISTORY.md). Starší postupy v tomto dokumentu jsou historické; pro aktuální použití platí tento README.
+
+## Najdi regál (pro skladníky)
+
+Najdi regál se otevírá **uvnitř skenovací aplikace** (žluté tlačítko „Najdi regál“ nebo QR „Najdi regál“ naskenovaný čtečkou aplikace) jako panel se stejným úložištěm jako skenování, takže nový scan je vidět hned při dalším otevření. Na iPhonu má aplikace z plochy a Safari každá vlastní úložiště; hlavička ukazuje, kde aplikace běží. Samostatná stránka `regaly.html` (QR přes fotoaparát telefonu) ukazuje všechny druhy regálů z katalogu (kusové položky s EAN). Filtruje se podle výšky, šířky, hloubky, řady, provedení a textu (název, kód, EAN, např. `180x90x40`). Po klepnutí na regál se na mapě skladu vyznačí zóny, kde byl naposledy naskenovaný (každá zóna jen jednou, nejnovější první).
+
+Data jsou dva soubory ve `public/data/`, sestavené na počítači:
+
+```bash
+node tools/data.mjs katalog ../data/nase-produkty.csv ../data/produkty-ean-2026-11-24.csv   # public/data/regaly.json, bez cen; všechny EAN z krabic, produkty mimo e-shop s rozměry z kódu SKU
+node tools/data.mjs polohy export-ze-skeneru.csv         # public/data/polohy.json, jen nejnovější mapa
+```
+
+Po nasazení je uvidí všichni stejně. Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
+
+## Sdílení poloh mezi telefony (Vercel)
+
+Všechny telefony vidí v Najdi regál totožné polohy ze serveru. Každý telefon ukládá scany nejdřív u sebe a kopie scanů se zónou posílá na server (`POST /api/scany`): hned po scanu, každých 30 s a po návratu signálu. Najdi regál čte `GET /api/polohy` každých 20 s. Neodeslané scany vidí jen telefon, který je naskenoval, s označením „čeká na odeslání“. Na server jde jen EAN, zóna, čas, id scanu a id telefonu, fotky zůstávají v telefonu. Server scany jen připisuje (každý scan se zapíše jednou, opakované odeslání nic nezdvojí).
+
+Kód: `server/sync.js` (logika a ověření), `server/redis-store.js` (úložiště Upstash Redis), `api/scany.js`, `api/polohy.js` (Vercel Functions), `src/share.js` (telefon).
+
+Nastavení na Vercelu (jednou, dělá správce projektu):
+1. Projekt `ean-scan-pwa` → Storage / Marketplace → **Upstash Redis** → připojit k projektu (přidá proměnné `KV_REST_API_URL` a `KV_REST_API_TOKEN`). Před potvrzením zkontrolujte tarif a limity.
+2. Settings → Environment Variables → `SKLAD_KOD` = kód skladu (aspoň 6 znaků) pro Production.
+3. Nasadit novou verzi (z GitHubu).
+4. Na každém telefonu: „Sdílení se skladem · kód skladu“ → zadat kód. Na telefonu, který jen hledá, se kód zadává dole na stránce Najdi regál.
+
+Lokální test bez Vercelu: `npm run build && node tests/share-server.mjs 4180 kod-skladu`, pak `npm run test:share` (tři simulované telefony včetně výpadku signálu).

@@ -18,5 +18,5 @@ export class ScanGate {
 }
 export function csv(rows) {
   const quote = value => '"' + String(value).replaceAll('"', '""') + '"';
-  return '\uFEFF' + [['scan_id','ean','scanned_at_utc','device_id','source','map_id','x_m','y_m','location_method','heading_deg','steps','anchor_at_utc','photo_file','photo_captured_at_utc','photo_kind'], ...rows.map(r => [r.id,r.ean,r.at,r.deviceId,r.source,r.location?.mapId??'',r.location?.x??'',r.location?.y??'',r.location?.method??'',r.location?.heading??'',r.location?.steps??'',r.location?.anchorAt??'',r.photo instanceof Blob?'fotky/'+r.id+'.jpg':'',r.photoAt??'',r.photoKind??''])].map(row => row.map(quote).join(';')).join('\r\n');
+  return '\uFEFF' + [['scan_id','ean','scanned_at_utc','device_id','source','map_id','x_m','y_m','location_method','heading_deg','steps','anchor_at_utc','photo_file','photo_captured_at_utc','photo_kind','zone'], ...rows.map(r => [r.id,r.ean,r.at,r.deviceId,r.source,r.location?.mapId??'',r.location?.x??'',r.location?.y??'',r.location?.method??'',r.location?.heading??'',r.location?.steps??'',r.location?.anchorAt??'',r.photo instanceof Blob?'fotky/'+r.id+'.jpg':'',r.photoAt??'',r.photoKind??'',r.location?.zone??''])].map(row => row.map(quote).join(';')).join('\r\n');
 }

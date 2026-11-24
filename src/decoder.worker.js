@@ -5,7 +5,7 @@ self.onmessage = async ({data}) => {
   try {
     await ready;
     if (data.type === 'init') { self.postMessage({type: 'ready'}); return; }
-    const results = await readBarcodes(data.image, {formats: ['EAN13', 'EAN8'], tryHarder: false, maxNumberOfSymbols: 1});
+    const results = await readBarcodes(data.image, {formats: data.formats || ['EAN13', 'EAN8', 'QRCode'], tryHarder: false, maxNumberOfSymbols: 1});
     self.postMessage({type: 'result', codes: results.filter(r => r.isValid).map(r => r.text)});
   } catch (error) { self.postMessage({type: 'error', message: error.message}); }
 };

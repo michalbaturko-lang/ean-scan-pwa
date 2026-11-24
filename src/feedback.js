@@ -21,12 +21,13 @@ export function createFeedback(report=()=>{}) {
     oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();};
   }
   async function signal(kind){
-    try{navigator.vibrate?.(kind==='saved'?[60,50,60]:kind==='error'?[150,80,150]:60);}catch{}
+    try{navigator.vibrate?.(kind==='saved'?[60,50,60]:kind==='error'?[150,80,150]:kind==='zone'?[40,40,40,40,90]:60);}catch{}
     try{
       if(!context||context.state!=='running'){if(!await unlock())return false;}
       const now=context.currentTime+.015;
       if(kind==='saved'){tone(1450,now,.13);tone(1950,now+.2,.15);}
       else if(kind==='error'){tone(300,now,.22);tone(220,now+.3,.22);}
+      else if(kind==='zone'){tone(880,now,.11);tone(880,now+.16,.11);tone(1320,now+.32,.16);}
       else tone(1250,now,.2);
       report(true);return true;
     }catch{report(false);return false;}

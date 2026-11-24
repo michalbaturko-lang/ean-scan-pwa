@@ -1,0 +1,44 @@
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#102d29;background:#f6f7f3}
+body{margin:0}
+.toolbar{max-width:760px;margin:auto;padding:20px 16px}
+.toolbar h1{font-size:24px;margin:0 0 8px}
+.toolbar p{font-size:14px;line-height:1.5;color:#4c6653}
+#options{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+#options label{display:flex;flex-direction:column;gap:6px;font-size:12px;flex:1;min-width:150px}
+#options input,#options select{font:inherit;font-size:16px;padding:10px;border:1px solid #bdcdb8;border-radius:10px;background:#fff}
+#options button{font:inherit;font-weight:650;font-size:14px;border:0;border-radius:12px;padding:12px 16px;background:#e4eadf;color:#18352c;cursor:pointer;min-height:44px}
+#options #print{background:#c6ee97}
+#sheets{display:flex;flex-direction:column;align-items:center;gap:16px;padding:0 16px 40px}
+.sheet{background:#fff;color:#000;width:min(100%,210mm);aspect-ratio:210/297;padding:12mm;box-sizing:border-box;box-shadow:0 2px 12px #0002;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden}
+.sheet p{margin:0;text-align:center}
+.overview h2{font-size:22px;margin:0}
+.overview .plan{width:100%;flex:1;display:flex;align-items:center}
+.overview .plan svg{width:100%;max-height:100%}
+.zone .label{font-size:clamp(14px,3vw,22pt);letter-spacing:6px;font-weight:700}
+.zone .code{font-size:clamp(60px,18vw,120pt);font-weight:800;line-height:1;letter-spacing:-2px}
+.zone .qr{width:62%;aspect-ratio:1}
+.zone .qr svg{width:100%;height:100%;display:block}
+.zone .hint{font-size:clamp(10px,2vw,11pt);color:#333}
+.zone .mini{width:32%}
+.zone .mini svg{width:100%;display:block}
+@media print{
+  @page{size:A4 portrait;margin:0}
+  :root{background:#fff}
+  .toolbar{display:none}
+  #sheets{padding:0;gap:0}
+  .sheet{width:210mm;height:297mm;aspect-ratio:auto;box-shadow:none;break-after:page}
+  .zone .label{font-size:22pt}
+  .zone .code{font-size:120pt}
+  .zone .hint{font-size:11pt}
+}
+.sheet.compact{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr);padding:8mm;gap:0;align-items:stretch;justify-content:stretch}
+.compact .tag{width:auto;aspect-ratio:auto;padding:2mm;box-shadow:none;border:1px dashed #aaa;justify-content:center;gap:1mm;overflow:hidden}
+.compact .tag .code{font-size:clamp(12px,3.4vw,20pt);font-weight:800;line-height:1}
+.compact .tag .qr{width:96%;aspect-ratio:1}
+.compact .tag .qr svg{width:100%;height:100%;display:block}
+.compact .tagplan{grid-column:1/-1;width:auto;aspect-ratio:auto;box-shadow:none;padding:3mm 0 0;justify-content:flex-start;gap:2mm}
+.compact .tagplan h2{font-size:clamp(12px,2.6vw,14pt);margin:0}
+.compact .tagplan p{font-size:clamp(8px,1.6vw,8pt)}
+.compact .tagplan .plan{width:100%;flex:1;min-height:0;display:flex;justify-content:center}
+.compact .tagplan .plan svg{height:100%;width:auto;max-width:100%}
+@media print{.compact .tag,.compact .tagplan{width:auto;height:auto;break-after:auto}.compact .tag .code{font-size:20pt}.compact .tagplan p{font-size:8pt}}
