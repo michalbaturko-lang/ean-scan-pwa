@@ -10,7 +10,7 @@ const errors=[];
 try{
  const printing=await browser.newPage({viewport:{width:800,height:1100}});printing.on('pageerror',e=>errors.push(e.message));
  await printing.goto(base+'/zony.html?bunka=5');await printing.waitForFunction(()=>document.getElementById('state').textContent.includes('Připraveno'));
- assert.match(await printing.locator('#state').innerText(),/listy zón \(68\)/);assert.equal(await printing.locator('.sheet').count(),69);
+ assert.match(await printing.locator('#state').innerText(),/listy zón \(77\)/);assert.equal(await printing.locator('.sheet').count(),78);
  await printing.screenshot({path:'test-results/zony-print.png',fullPage:false});
  await printing.goto(base+'/zony.html?bunka=5&zony=B3,C5,X99');await printing.waitForFunction(()=>document.getElementById('state').textContent.includes('Připraveno'));
  assert.match(await printing.locator('#state').innerText(),/listy zón \(2\).*X99/);
@@ -44,7 +44,7 @@ try{
  await scene('C5');await page.waitForFunction(()=>document.getElementById('feedback').textContent.includes('Zóna C5 nastavena'));
  await scanBox(2);
  const saved=await rows();assert.deepEqual(saved.map(r=>[r.ean,r.location.method,r.location.zone]).sort(),[['5901234123457','zone','B3'],['5901234123457','zone','C5']]);
- const b3=saved.find(r=>r.location.zone==='B3');assert.equal(b3.location.x,18.92);assert.equal(b3.location.y,8.28);assert.ok(saved.every(r=>r.photo));
+ const b3=saved.find(r=>r.location.zone==='B3');assert.equal(b3.location.x,8.21);assert.equal(b3.location.y,12.88);assert.ok(saved.every(r=>r.photo));
  assert.match(await page.locator('.history li').first().innerText(),/Zóna C5/);
  await page.locator('#mapFilter').fill('5901234123457');const found=await page.locator('#mapResults').innerText();
  assert.match(found,/2 místa/);assert.match(found,/zóna C5: 1×/);assert.match(found,/zóna B3: 1×/);assert.ok(found.indexOf('C5')<found.indexOf('B3'),'newest place first');
@@ -59,5 +59,5 @@ try{
  await scene('finder');await page.locator('#finderPanel').waitFor({state:'visible'});
  const src=await page.locator('#finderFrame').getAttribute('src');assert.equal(src,'./regaly.html?height=180&vlozeno=1','finder opens in-app on this server, printed filter kept');
  const ff=await (await page.$('#finderFrame')).contentFrame();await ff.waitForFunction(()=>document.getElementById('count').textContent.startsWith('Nalezeno'));
- assert.deepEqual(errors,[]);console.log('PASS: finder QR opens Najdi regál; print page 68 zones + overview, unknown zones reported, A4 PDF; printed QR sets zone; EAN scans carry zone + centre; wrong grid rejected; same EAN in two zones listed newest first; map markers per zone; CSV zone column; zone not trusted after reload.');
+ assert.deepEqual(errors,[]);console.log('PASS: finder QR opens Najdi regál; print page 77 zones + overview, unknown zones reported, A4 PDF; printed QR sets zone; EAN scans carry zone + centre; wrong grid rejected; same EAN in two zones listed newest first; map markers per zone; CSV zone column; zone not trusted after reload.');
 }catch(e){console.log('DIAGNOSTICS',errors,await globalThis.testPage?.locator('#feedback').innerText().catch(()=>''),await globalThis.testPage?.locator('#zoneBadge').innerText().catch(()=>''));throw e;}finally{await browser.close();}

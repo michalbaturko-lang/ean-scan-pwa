@@ -1,15 +1,14 @@
-// Floor plan and zone grid. Metres; coordinate origin = south-west corner of the bounding box, x east, y north.
-// Zone names do not follow the coordinate origin: A1 is at the entrance (see zoneGrid).
-// Code = row letter (A at the south wall, growing north) + number within the row, counted from the
-// zone of that row nearest the entrance side (entrance in the south-west, so A1 at the west end of the south wall, numbers grow eastward).
+// Floor plan and zones. Metres; coordinate origin = south-west corner of the bounding box, x east, y north.
 // Outline from the user's approximate CAD drawing "sklad cca blue print.dxf" (24. 11. 2026, 2nd version), rounded to cm:
 // 47.63 × 44.10 m, cut-out 5.59 × 22.07 m in the south-west corner.
+// Zones (user's sketches, 25. 11. 2026): four areas A–D bounded by the interior walls. Each area is split into cells of about
+// `cell` metres, numbered as a snake along the columns from west to east: 1 at the bottom of the west-most column, then up, down, up, …. The entrance strip belongs to B (B1 at the entrance).
 export const GARAGE = Object.freeze({
   name: 'Garáž',
-  planId: 'dxf-2026-11-24c',
+  planId: 'nacrt-2026-11-25g',
   outline: Object.freeze([[5.59,0],[47.63,0],[47.63,44.1],[0,44.1],[0,22.07],[5.59,22.07]].map(p => Object.freeze(p))),
   // Interior elements from the same drawing (interior walls about 1 m thick, confirmed by the user 24. 11. 2026).
-  // Gaps between them (x 24.69–28.61 at y 20, y 8.68–11.18 at x 33) are passages. Grid lines run along long ones where possible.
+  // Gaps between them (x 24.69–28.61 at y 20, y 8.68–11.18 at x 33) are passages.
   obstacles: Object.freeze([
     [[15.59,21.11],[16.53,21.11],[16.53,44.06],[15.59,44.06]],
     [[16.53,20.12],[24.69,20.12],[24.69,21.11],[16.53,21.11]],
@@ -17,7 +16,22 @@ export const GARAGE = Object.freeze({
     [[32.68,11.18],[33.78,11.18],[33.78,34.88],[32.68,34.88]],
     [[32.68,0.05],[33.69,0.05],[33.69,8.68],[32.68,8.68]],
   ].map(o => Object.freeze(o.map(p => Object.freeze(p))))),
-  // Warehouse entrance (user, 24. 11. 2026): south wall, left part, on the boundary between A1 and A2 (5 m grid).
+  // Areas from the sketch. Borders run along the centre lines of the interior walls (x 16.06, x 33.23, y 20.6) and continue
+  // straight where a wall ends. A = west part north of y 20.6 (west of x 5.59 from the cut-out at 22.07), B = the south part
+  // from the entrance to the wall at x 33.23 up to y 20.6 (user 25. 11. 2026: entrance strip in B, border A/B on the line of
+  // the cross wall), D = middle north of the cross wall, C = the whole east strip. `parts` are rectangles [x0, y0, x1, y1]
+  // gridded on the common grid; `polygon` is the outline drawn on the map.
+  regions: Object.freeze([
+    {name: 'A', parts: [[0,22.07,5.59,44.1],[5.59,20.6,16.06,44.1]], polygon: [[0,22.07],[5.59,22.07],[5.59,20.6],[16.06,20.6],[16.06,44.1],[0,44.1]]},
+    {name: 'B', parts: [[5.59,0,33.23,20.6]], polygon: [[5.59,0],[33.23,0],[33.23,20.6],[5.59,20.6]]},
+    {name: 'C', parts: [[33.23,0,47.63,44.1]], polygon: [[33.23,0],[47.63,0],[47.63,44.1],[33.23,44.1]]},
+    {name: 'D', parts: [[16.06,20.6,33.23,44.1]], polygon: [[16.06,20.6],[33.23,20.6],[33.23,44.1],[16.06,44.1]]},
+  ].map(r => Object.freeze({name: r.name, parts: Object.freeze(r.parts.map(q => Object.freeze(q))), polygon: Object.freeze(r.polygon.map(p => Object.freeze(p)))}))),
+  // One grid for the whole warehouse (user 25. 11. 2026: "zarovnej"): every vertical line runs through all areas, every
+  // horizontal line too. Lines are forced through these wall lines; the spans between are split evenly.
+  gridX: Object.freeze([5.59, 16.06, 33.23]),
+  gridY: Object.freeze([20.6]),
+  // Warehouse entrance (user, 24. 11. 2026): south wall, left part, in area B (between B1 and B8).
   entrance: Object.freeze([10.83, 0]),
 });
 export const DEFAULT_CELL = 5;
@@ -44,41 +58,50 @@ export function columnName(index) {
 }
 export function validCell(cell) { return CELL_OPTIONS.includes(cell); }
 
-// Grid lines follow the building: every wall corner (and the centre line of each long interior element)
-// is a grid line, and each span between them is split into equal parts as close to `cell` metres as possible.
-// So no zone sticks out through a wall and there are no thin slivers. Rows start at the south wall,
-// numbers within a row start at the wall on the entrance side (west or east). A cell is a zone when its centre lies inside the outline.
-// Wall corners win over interior elements: an interior line is used only when it is at least cell/2 from every kept line.
-function edges(lo, hi, walls, inner, cell) {
-  const kept = [lo, hi], fits = v => kept.every(k => Math.abs(v - k) >= cell / 2);
-  for (const list of [walls, inner]) for (const v of [...new Set(list.map(cm))].sort((p, q) => p - q)) if (fits(v)) kept.push(v);
-  kept.sort((p, q) => p - q);
-  const out = [lo];
+// Each area gets its own grid: its corners are grid lines and each span between them is split into equal parts as close to
+// `cell` metres as possible, so no cell crosses an area border or a wall and there are no thin slivers.
+// A cell belongs to the area when its centre lies inside the area. Numbering: snake from the bottom-left corner (see GARAGE).
+function edges(lo, hi, corners, cell) {
+  const kept = [...new Set([lo, hi, ...corners.map(cm)])].filter(v => v >= lo && v <= hi).sort((p, q) => p - q), out = [lo];
   for (let i = 1; i < kept.length; i++) {
     const a = kept[i - 1], b = kept[i], n = Math.max(1, Math.round((b - a) / cell));
     for (let k = 1; k <= n; k++) out.push(cm(a + (b - a) * k / n));
   }
   return out;
 }
-export function zoneGrid(outline = GARAGE.outline, cell = DEFAULT_CELL, entrance = GARAGE.entrance, obstacles = GARAGE.obstacles) {
-  if (!validCell(cell)) throw RangeError('Nepodporovaná velikost zóny: ' + cell);
-  const b = bounds(outline), xi = [], yi = [];
-  for (const o of obstacles) { const ob = bounds(o); if (ob.maxY - ob.minY >= ob.maxX - ob.minX) xi.push((ob.minX + ob.maxX) / 2); else yi.push((ob.minY + ob.maxY) / 2); }
-  const xEdges = edges(b.minX, b.maxX, outline.map(p => p[0]), xi, cell), yEdges = edges(b.minY, b.maxY, outline.map(p => p[1]), yi, cell);
-  const cols = xEdges.length - 1, rows = yEdges.length - 1, zones = [];
-  const fromWest = entrance[0] < (b.minX + b.maxX) / 2, order = [...Array(cols).keys()];
-  if (!fromWest) order.reverse();
-  for (let row = 0; row < rows; row++) for (let i = 0, number = 0; i < cols; i++) {
-    const col = order[i], x0 = xEdges[col], x1 = xEdges[col + 1], y0 = yEdges[row], y1 = yEdges[row + 1];
-    if (insideOutline((x0 + x1) / 2, (y0 + y1) / 2, outline))
-      zones.push({code: columnName(row) + ++number, col, row, x0, y0, x1, y1, cx: cm((x0 + x1) / 2), cy: cm((y0 + y1) / 2)});
-  }
-  return {cell, cols, rows, ...b, xEdges, yEdges, entrance, zones, byCode: new Map(zones.map(z => [z.code, z])), byCell: new Map(zones.map(z => [z.col + ',' + z.row, z]))};
+// Grid lines of one part: the global lines inside it plus its own edges; a line closer than cell/2 to the part edge is
+// dropped, so the edge cell grows a little instead of leaving a thin sliver (e.g. the entrance strip above y 20.6).
+function partLines(lo, hi, global, cell) {
+  const inner = global.filter(v => v > lo && v < hi && v - lo >= cell / 2 && hi - v >= cell / 2);
+  return [lo, ...inner, hi];
 }
-const span = (list, v) => { let i = 0; while (i < list.length - 2 && v >= list[i + 1]) i++; return i; };
+export function regionCells(region, cell = DEFAULT_CELL, lines = gridLines(cell)) {
+  const cells = [];
+  for (const [px0, py0, px1, py1] of region.parts) {
+    const xs = partLines(px0, px1, lines.x, cell), ys = partLines(py0, py1, lines.y, cell);
+    for (let c = 0; c < xs.length - 1; c++) for (let r = 0; r < ys.length - 1; r++) {
+      const x0 = xs[c], x1 = xs[c + 1], y0 = ys[r], y1 = ys[r + 1];
+      cells.push({region: region.name, x0, y0, x1, y1, cx: cm((x0 + x1) / 2), cy: cm((y0 + y1) / 2)});
+    }
+  }
+  // Numbering (user's drawing, 25. 11. 2026): a snake along the columns from west to east, 1 at the bottom of the
+  // west-most column, then up, down, up, …
+  const order = [...new Set(cells.map(z => z.x0))].sort((p, q) => p - q);
+  const zones = order.flatMap((x, i) => { const col = cells.filter(z => z.x0 === x).sort((p, q) => p.y0 - q.y0); return i % 2 ? col.reverse() : col; });
+  return zones.map((z, i) => ({code: region.name + (i + 1), ...z}));
+}
+export function gridLines(cell = DEFAULT_CELL, outline = GARAGE.outline) {
+  const b = bounds(outline);
+  return {x: edges(b.minX, b.maxX, GARAGE.gridX, cell), y: edges(b.minY, b.maxY, GARAGE.gridY, cell)};
+}
+export function zoneGrid(outline = GARAGE.outline, cell = DEFAULT_CELL, entrance = GARAGE.entrance, regions = GARAGE.regions) {
+  if (!validCell(cell)) throw RangeError('Nepodporovaná velikost zóny: ' + cell);
+  const lines = gridLines(cell, outline), zones = regions.flatMap(r => regionCells(r, cell, lines));
+  return {cell, ...bounds(outline), entrance, regions, zones, byCode: new Map(zones.map(z => [z.code, z]))};
+}
 export function zoneAt(grid, x, y) {
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < grid.minX || x > grid.maxX || y < grid.minY || y > grid.maxY) return null;
-  return grid.byCell.get(span(grid.xEdges, x) + ',' + span(grid.yEdges, y))?.code ?? null;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return grid.zones.find(z => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1)?.code ?? null;
 }
 export function zonePayload(cell, code) { return PREFIX + cell + ':' + code; }
 export function parseZonePayload(text) {
@@ -111,9 +134,10 @@ export function planSvg(grid, outline = GARAGE.outline, {highlight = null, codes
   const cells = grid.zones.map(z => { const l = labelPoint(z, obstacles); return `<rect x="${X(z.x0)}" y="${Y(z.y1)}" width="${(z.x1 - z.x0).toFixed(2)}" height="${(z.y1 - z.y0).toFixed(2)}" fill="${hi.has(z.code) ? hiFill : 'none'}" stroke="#999" stroke-width=".15"/>` +
     (codes ? `<text x="${X(l.x)}" y="${(+Y(l.y) + grid.cell * .14).toFixed(2)}" font-size="${(grid.cell * .38).toFixed(2)}" text-anchor="middle" font-family="sans-serif" fill="${hi.has(z.code) ? hiText : '#555'}"${hi.has(z.code) ? ' font-weight="700"' : ''}>${z.code}</text>` : ''); }).join('');
   const shape = `<polygon points="${outline.map(([x, y]) => X(x) + ',' + Y(y)).join(' ')}" fill="none" stroke="#000" stroke-width=".3"/>`;
+  const areas = (grid.regions || []).map(r => `<polygon points="${r.polygon.map(([x, y]) => X(x) + ',' + Y(y)).join(' ')}" fill="none" stroke="#000" stroke-width=".35" stroke-dasharray="1 .6"/>`).join('');
   const inner = obstacles.map(o => `<polygon points="${o.map(([x, y]) => X(x) + ',' + Y(y)).join(' ')}" fill="#444" stroke="#000" stroke-width=".15"/>`).join('');
   const north = `<text x="${(w - 1).toFixed(2)}" y="2.4" font-size="2" text-anchor="end" font-family="sans-serif">↑ sever</text>`;
   const [ex] = grid.entrance;
   const door = `<text x="${X(ex)}" y="${(h - .4).toFixed(2)}" font-size="2" font-weight="700" text-anchor="middle" font-family="sans-serif">▲ VCHOD</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w.toFixed(2)} ${h.toFixed(2)}">${cells}${inner}${shape}${north}${door}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w.toFixed(2)} ${h.toFixed(2)}">${cells}${areas}${inner}${shape}${north}${door}</svg>`;
 }

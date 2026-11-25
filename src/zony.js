@@ -10,8 +10,8 @@ const cell=validCell(requested)?requested:DEFAULT_CELL;
 $('cell').replaceChildren(...CELL_OPTIONS.map(value=>{const o=document.createElement('option');o.value=value;o.textContent=`${value} × ${value} m`;o.selected=value===cell;return o;}));
 $('only').value=params.get('zony')||'';
 const small=params.get('format')==='male';$('format').value=small?'male':'velke';
-const PER_PAGE=20;
-const OVERVIEW_TEXT='Vchod je v jižní stěně vlevo, mezi A1 a A2. Každá řada se čísluje zleva (od západu) doprava: řady A … D mají kvůli výřezu 8 zón (A1 … A8), řady E … H 9 zón (E1 … E9, E1 u západní stěny). Písmena rostou od jižní stěny dozadu na sever (A … H). Tmavé pásy jsou vnitřní zdi: list zóny pověs na tu stranu zdi, kde zóna leží. Každý list patří do své zóny.';
+const ROWS=6,PER_PAGE=4*ROWS;
+const OVERVIEW_TEXT='Sklad má 4 oblasti A, B, C, D (čárkovaná hranice). Vchod je v jižní stěně vlevo, v oblasti B mezi B1 a B8. V každé oblasti se zóny číslují jako had po sloupcích zleva doprava: 1 je vlevo dole, první sloupec nahoru, druhý dolů, třetí nahoru a tak dál. Tmavé pásy jsou vnitřní zdi: list zóny pověs na tu stranu zdi, kde zóna leží. Každý list patří do své zóny.';
 function el(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;}
 function sheet(className,...children){const s=el('section','sheet '+className);s.append(...children);return s;}
 // SVG markup comes only from our own generators (zxing writer, planSvg over generated zone codes).
@@ -30,7 +30,7 @@ async function render(){
   const zones=grid.zones.filter(z=>!wanted.size||wanted.has(z.code));
   const overview=()=>[el('h2','',`Přehled zón · cca ${cell} m · ${grid.zones.length} zón`),el('p','',OVERVIEW_TEXT),svgBox('plan',planSvg(grid,GARAGE.outline))];
   if(small){
-    // Compact sheets: 4 × 5 small tags per A4 (cut along the dashed lines). The overview goes into free rows of the last page.
+    // Compact sheets: 4 × 6 small tags per A4 (74 zones + overview fit on 4 pages = 2 sheets printed on both sides) (cut along the dashed lines). The overview goes into free rows of the last page.
     const pages=[];
     for(let i=0;i<zones.length;i+=PER_PAGE){
       const page=sheet('compact');
@@ -38,8 +38,8 @@ async function render(){
       pages.push(page);
     }
     const last=pages.at(-1),used=Math.ceil((zones.length-(pages.length-1)*PER_PAGE)/4);
-    if(!last||5-used<3)pages.push(sheet('overview',...overview()));
-    else{const box=sheet('tagplan',...overview());box.style.gridRow=`span ${5-used}`;last.append(box);}
+    if(!last||ROWS-used<3)pages.push(sheet('overview',...overview()));
+    else{const box=sheet('tagplan',...overview());box.style.gridRow=`span ${ROWS-used}`;last.append(box);}
     $('sheets').replaceChildren(...pages);
     $('state').textContent=`Připraveno k tisku: malé štítky (${zones.length} zón, ${pages.length} ${pages.length<5?'strany':'stran'} A4). Štítky na stěnu tiskněte jednostranně, při oboustranném tisku by byla na zadní straně jiná zóna.`+(unknown.length?` Neznámé zóny vynechány: ${unknown.join(', ')}.`:'');
     return;
