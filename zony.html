@@ -1,0 +1,10 @@
+<!doctype html><html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Listy zón garáže</title></head><body>
+<header class="toolbar">
+<h1>Listy zón garáže k tisku</h1>
+<p>Jeden list A4 na zónu. Nalepte ho na stěnu nebo sloup uvnitř dané zóny, ve výšce očí, aby šel naskenovat z 1–2 m. Zalaminované listy vydrží déle. První strana je přehled pro rozmístění.</p>
+<form id="options"><label>Velikost zóny<select id="cell"></select></label><label>Formát<select id="format"><option value="velke">Velké listy · 1 zóna na A4</option><option value="male">Malé štítky · 20 zón na A4</option></select></label><label>Jen tyto zóny (prázdné = všechny)<input id="only" placeholder="Např. A1, A2, B3" autocomplete="off"></label><button type="submit">Zobrazit</button><button type="button" id="print">Tisknout</button></form>
+<p id="state" role="status">Připravuji QR kódy…</p>
+</header>
+<main id="sheets"></main>
+<script type="module" src="/src/zony.js"></script>
+</body></html>

@@ -1,9 +1,11 @@
 import './style.css';
 import {setupMap} from './map.js';
+import {push as pushShared, getCode, setCode} from './share.js';
 import {photoArchive,downloadBlob} from './photos.js';
 import {shelfPhoto} from './shelf-photo.js';
 import {createFeedback} from './feedback.js';
 import { validEan, ScanGate, csv } from './core.js';
+import {parseZonePayload} from './zones.js';
 import { openStore, saveScan, allScans, deviceIdentity, getMeta, setMeta } from './store.js';
 const $ = id => document.getElementById(id);
 const video = $('video'), gate = new ScanGate();
@@ -12,10 +14,16 @@ const inventoryMap=setupMap(()=>rows);
 const photoUrls=new Map();
 let pendingCapture=null;
 const feedback=createFeedback(ready=>{$('soundState').textContent=ready?'Pípnutí připravené · hlasitost upravte na telefonu':'Zvuk se nepodařilo zapnout · klepněte na Vyzkoušet pípnutí';});
-function flash(kind){const camera=video.parentElement;camera.classList.remove('flash-read','flash-saved');void camera.offsetWidth;camera.classList.add('flash-'+kind);setTimeout(()=>camera.classList.remove('flash-'+kind),450);}
+function flash(kind){const camera=video.parentElement;camera.classList.remove('flash-read','flash-saved','flash-zone');void camera.offsetWidth;camera.classList.add('flash-'+kind);setTimeout(()=>camera.classList.remove('flash-'+kind),450);}
 const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
 const formatTime = new Intl.DateTimeFormat('cs', {hour:'2-digit',minute:'2-digit',second:'2-digit',day:'numeric',month:'numeric'});
 function status(message, error = false) { $('feedback').textContent = message; $('feedback').className = error ? 'error' : ''; }
+function placeText(location){
+  if(!location)return 'Bez polohy';
+  if(location.method==='zone')return 'Zóna '+location.zone;
+  const zone=location.zone?'Zóna '+location.zone+' · ':'';
+  return zone+`x ${location.x.toFixed(1)} / y ${location.y.toFixed(1)} m · ${location.method==='manual'?'ručně':'odhad z kroků'}`;
+}
 function render() {
   $('count').textContent = rows.length;
   $('unique').textContent = new Set(rows.map(r=>r.ean)).size;
@@ -25,7 +33,7 @@ function render() {
   $('history').replaceChildren(...rows.slice(-30).reverse().map(row => {
     const li = document.createElement('li'), code = document.createElement('b'), time = document.createElement('time');
     code.textContent = row.ean; time.textContent = formatTime.format(new Date(row.at)); time.dateTime = row.at;
-    const position=document.createElement('small');position.textContent=row.location?`x ${row.location.x.toFixed(1)} / y ${row.location.y.toFixed(1)} m · ${row.location.method==='manual'?'ručně':'odhad'}`:'Bez polohy';
+    const position=document.createElement('small');position.textContent=placeText(row.location);
     const info=document.createElement('div');info.append(code,position);li.append(info,time);
     if(row.photo instanceof Blob){let url=photoUrls.get(row.id);if(!url){url=URL.createObjectURL(row.photo);photoUrls.set(row.id,url);}const button=document.createElement('button');button.className='photo-thumb';button.setAttribute('aria-label','Fotka scanu '+row.ean);const img=document.createElement('img');img.src=url;img.alt='Fotka při scanu '+row.ean;button.append(img);button.onclick=()=>{$('photoView').src=url;$('photoCaption').textContent=row.ean+' · '+(row.photoKind==='shelf-delayed'?'Fotka regálu · ':'Původní fotka při scanu · ')+formatTime.format(new Date(row.photoAt||row.at));$('photoDialog').showModal();};li.append(button);}else{const missing=document.createElement('small');missing.textContent='Starší scan bez fotky';li.append(missing);} return li;
   }));
@@ -48,7 +56,7 @@ function record(ean, source) {
     if(job.controller.signal.aborted)throw new DOMException('Fotka přerušena','AbortError');
     job.phase='saving';$('captureNow').hidden=true;$('photoCountdown').textContent='✓';status('Fotka regálu pořízena · ukládám…');
     const scan={id:crypto.randomUUID(),ean,at,deviceId,source,location,photo,photoAt,photoKind:'shelf-delayed'};
-    await saveScan(scan);rows.push(scan);render();inventoryMap.refresh();feedback.signal('saved');flash('saved');
+    await saveScan(scan);rows.push(scan);render();inventoryMap.refresh();feedback.signal('saved');flash('saved');syncShared();
     gate.observe(ean,performance.now());status('✓ EAN + fotka regálu uloženy · '+ean);$('feedback').className='success';
   });
   const settled=operation.catch(error=>{
@@ -63,9 +71,53 @@ function record(ean, source) {
   writes=settled;
   return operation;
 }
+function acceptZone(zone){
+  const result=inventoryMap.setZone(zone);
+  feedback.signal(result.ok?'zone':'error');flash(result.ok?'zone':'read');
+  status((result.ok?'✓ ':'')+result.message,!result.ok);if(result.ok)$('feedback').className='success';
+}
 function accept(codes) {
+  // A zone sheet (QR) sets the place for the following scans; it never creates a scan itself.
+  const zoneText=codes.find(parseZonePayload);
+  if(zoneText){if(!pendingCapture&&gate.observe(zoneText,performance.now()))acceptZone(parseZonePayload(zoneText));return;}
   const code = codes.find(validEan);
   if (!pendingCapture && code && gate.observe(code,performance.now())) record(code,'camera').catch(()=>{});
+  // Any other QR code is not a zone sheet: say so instead of ignoring it silently.
+  const other=!code&&codes.find(text=>text&&!parseZonePayload(text));
+  if(other&&!pendingCapture&&gate.observe(other,performance.now()))foreignCode(other);
+}
+// "Najdi regál" runs inside this page (an iframe of the same origin), so it always sees the same storage as the
+// scanner, also on iPhone where a home-screen app and Safari keep separate data. It is reloaded on every opening.
+function openFinder(query=''){
+  if(running)stop();
+  const params=new URLSearchParams(query.replace(/^\?/,''));params.set('vlozeno','1');
+  $('finderFrame').src='./regaly.html?'+params;$('finderPanel').hidden=false;document.body.classList.add('finder-open');
+}
+function closeFinder(){$('finderPanel').hidden=true;document.body.classList.remove('finder-open');$('finderFrame').src='about:blank';}
+$('openFinder').onclick=()=>openFinder();
+// Zone scans are copied to the shared warehouse server after each save, every 30 s and when the signal returns.
+async function syncShared(){
+  if(!(await getCode().catch(()=>''))){$('shareStatus').textContent='Sdílení se skladem vypnuté · zadejte kód skladu níže.';$('shareStatus').className='share-status off';return;}
+  const r=await pushShared();
+  $('shareStatus').className='share-status '+(r.ok&&!r.waiting?'ok':'wait');
+  $('shareStatus').textContent=r.ok?(r.waiting?`Čeká na odeslání: ${r.waiting}`:'✓ Vše sdíleno se skladem · ostatní telefony vidí stejné polohy')
+    :r.kind==='code'?`Sdílení: ${r.error} Zadejte kód skladu níže.`:`Čeká na odeslání: ${r.waiting} · ${r.kind==='offline'?'bez signálu':r.error} · odešle se samo`;
+}
+$('shareForm').onsubmit=async e=>{e.preventDefault();await setCode($('shareCode').value);$('shareCode').value='';$('sharePanel').open=false;syncShared();};
+$('shareNow').onclick=()=>syncShared();
+setInterval(()=>{if(!document.hidden)syncShared();},30000);
+addEventListener('online',()=>syncShared());
+$('closeFinder').onclick=closeFinder;
+function foreignCode(text){
+  if(/regaly\.html/.test(text)){
+    // The finder sheet opens the finder directly, on this server (the printed host may be an old address).
+    feedback.signal('zone');stop();status('Najdi regál otevřen · zpět ke skenování tlačítkem nahoře.');
+    let query='';try{query=new URL(text).search;}catch{}
+    openFinder(query.replace(/([?&])tisk=[^&]*&?/,'$1').replace(/[?&]$/,''));
+    return;
+  }
+  feedback.signal('error');
+  status('Tento QR kód není list zóny ani EAN. Naskenujte list zóny se jménem zóny (např. A1).',true);
 }
 function initWorker() {
   return new Promise((resolve,reject) => {
@@ -81,22 +133,29 @@ function initWorker() {
   });
 }
 let decoderReady;
-async function decode() {
+async function decode(formats) {
   if(detector) {try {return (await detector.detect(canvas)).map(r=>r.rawValue);} catch {detector=null;}}
-  return new Promise((resolve,reject)=>{pending={resolve,reject};const image=ctx.getImageData(0,0,canvas.width,canvas.height);worker.postMessage({image},[image.data.buffer]);});
+  return new Promise((resolve,reject)=>{pending={resolve,reject};const image=ctx.getImageData(0,0,canvas.width,canvas.height);worker.postMessage({image,formats},[image.data.buffer]);});
 }
+let frame=0;
 async function loop(token) {
   while(running && token === generation) {
     const started=performance.now();
     if(!pendingCapture && video.readyState>=2 && video.videoWidth) {
-      // Match the visible finder: central 84% width, 40% height, no full-frame upload.
+      // Frames alternate: the visible finder strip (central 84 % × 40 %) for EAN, and the whole visible image for
+      // zone QR sheets, which are square and would not fit the low strip unless held far away.
       const box=video.parentElement.getBoundingClientRect();
       const scale=Math.max(box.width/video.videoWidth,box.height/video.videoHeight);
-      const w=box.width/scale*.84, h=box.height/scale*.4;
-      canvas.width=Math.min(960,Math.round(w));canvas.height=Math.round(h*canvas.width/w);
+      const qrFrame=++frame%2===0, formats=qrFrame?['QRCode']:['EAN13','EAN8','QRCode'];
+      const w=box.width/scale*(qrFrame?1:.84), h=box.height/scale*(qrFrame?1:.4), max=qrFrame?800:960;
+      canvas.width=Math.min(max,Math.round(w),Math.round(max*w/h));canvas.height=Math.round(h*canvas.width/w);
       ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,canvas.width,canvas.height);
-      try { const codes=await decode(); if(running && !pendingCapture && token===generation)accept(codes);decoderFailures=0; }
-      catch { if(++decoderFailures>=3){stop();status('Čtečka se zastavila. Spusťte skenování znovu.',true);break;} }
+      try { const codes=await decode(formats); if(running && !pendingCapture && token===generation)accept(codes);decoderFailures=0; }
+      catch(error) {
+        // A failed frame restarts the decoder worker once; only repeated failures stop the camera, and the reason is shown.
+        if(++decoderFailures>=3){stop();status(`Čtečka se zastavila (${error?.name||'Error'}: ${error?.message||'neznámá chyba'}). Spusťte skenování znovu.`,true);break;}
+        if(!detector){worker?.terminate();pending=null;decoderReady=initWorker();decoderReady.catch(()=>{});try{await decoderReady;}catch{}}
+      }
     }
     await new Promise(resolve=>setTimeout(resolve,Math.max(0,40-(performance.now()-started))));
   }
@@ -143,15 +202,21 @@ $('export').onclick=async()=>{await writes;const url=URL.createObjectURL(new Blo
 document.addEventListener('visibilitychange',()=>{if(document.hidden && (running||starting)){stop();status('Kamera pozastavena · pro pokračování ji spusťte');}});
 window.addEventListener('pagehide',stop);
 async function initialize() {
+// The decoder must not wait for storage or the map: it starts first.
+decoderReady=initWorker();decoderReady.catch(()=>{});
 try {
-  await openStore();deviceId=await deviceIdentity();rows=await allScans();render();await inventoryMap.load();const savedDelay=await getMeta('captureDelay');if([2,3,5].includes(savedDelay))$('photoDelay').value=String(savedDelay);
-  decoderReady=initWorker();decoderReady.catch(()=>{});
+  await openStore();deviceId=await deviceIdentity();rows=await allScans();render();await inventoryMap.load();syncShared();const savedDelay=await getMeta('captureDelay');if([2,3,5].includes(savedDelay))$('photoDelay').value=String(savedDelay);
   if('BarcodeDetector' in window) {
-    try {const formats=await window.BarcodeDetector.getSupportedFormats();if(['ean_13','ean_8'].every(f=>formats.includes(f)))detector=new window.BarcodeDetector({formats:['ean_13','ean_8']});}catch{}
+    try {const formats=await window.BarcodeDetector.getSupportedFormats();if(['ean_13','ean_8','qr_code'].every(f=>formats.includes(f)))detector=new window.BarcodeDetector({formats:['ean_13','ean_8','qr_code']});}catch{}
   }
 } catch {status('Úložiště není dostupné. Scany nelze bezpečně ukládat.',true);$('start').disabled=true;$('manual').querySelector('button').disabled=true;}
 }
 initialize();
+// On iPhone the home-screen app and Safari keep separate storage; show which one this is.
+const place=(navigator.standalone||matchMedia('(display-mode: standalone)').matches)?'aplikace z plochy':'v prohlížeči';
+$('connection').textContent=`${place} · v0.6 · ${__BUILD__}`;
+// A newly deployed version takes over immediately (its service worker skips waiting); reload once so the page runs it.
+if('serviceWorker' in navigator&&navigator.serviceWorker.controller){let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!reloaded&&!running){reloaded=true;location.reload();}});}
 if(import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='✓ Připraveno i bez internetu';}).catch(()=>{$('offline').textContent='Offline režim není připraven. Ponechte připojení k internetu.';});
+  navigator.serviceWorker.register('./sw.js').then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready;}).then(()=>{$('offline').textContent='✓ Připraveno i bez internetu';}).catch(()=>{$('offline').textContent='Offline režim není připraven. Ponechte připojení k internetu.';});
 } else {$('offline').textContent='Lokální vývojový náhled';}

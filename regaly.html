@@ -1,0 +1,27 @@
+<!doctype html><html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102d29"><meta name="robots" content="noindex"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon-192.png"><title>Najdi regál</title></head><body>
+<main id="finder">
+<header><a href="./index.html">EAN Scan</a><span id="build">Najdi regál</span></header>
+<section class="intro"><h1>Kde leží regál?</h1><p>Vyberte rozměr nebo napište název, kód či EAN. Na mapě skladu se vyznačí zóny, kde byl regál naposledy naskenovaný. Kód zóny je na listu na stěně.</p></section>
+<form id="filters" role="search">
+<label for="q">Hledat</label><input id="q" type="search" placeholder="Např. 180x90x40, RiVET, černý, 8594…" autocomplete="off" enterkeyhint="search">
+<div class="filters">
+<label>Výška<select id="height"></select></label>
+<label>Šířka<select id="width"></select></label>
+<label>Hloubka<select id="depth"></select></label>
+<label>Řada<select id="series"></select></label>
+<label>Provedení<select id="finish"></select></label>
+</div>
+<div class="filterbar"><label class="check"><input id="located" type="checkbox"> Jen regály s polohou ve skladu</label><button type="reset">Zrušit filtry</button></div>
+</form>
+<section class="mapcard" aria-labelledby="mapTitle">
+<h2 id="mapTitle">Mapa skladu</h2>
+<div id="plan" class="plan" role="img" aria-label="Půdorys skladu se zónami"></div>
+<p id="selection" role="status" aria-live="polite"></p>
+</section>
+<p id="count" role="status" aria-live="polite">Načítám katalog…</p>
+<ol id="results" class="results"></ol>
+<footer><p id="dataInfo"></p><form id="codeForm" class="code-form" hidden><label for="codeInput">Kód skladu (sdílení poloh mezi telefony)</label><div class="inputrow"><input id="codeInput" type="password" autocomplete="off" required minlength="6"><button>Uložit</button></div></form><p><a href="./regaly.html?tisk=qr" target="_blank" rel="noopener">QR kód této stránky pro skladníky ↗</a></p></footer>
+</main>
+<main id="qrSheet" hidden></main>
+<script type="module" src="/src/regaly.js"></script>
+</body></html>
