@@ -1,6 +1,6 @@
 import {getMeta,setMeta} from './store.js';
 import {phoneHeading,angleDelta,StepEstimator,advance} from './motion.js';
-import {GARAGE,DEFAULT_CELL,validCell,zoneGrid,zoneAt,columnName,labelPoint} from './zones.js';
+import {GARAGE,DEFAULT_CELL,validCell,zoneGrid,zoneAt,labelPoint} from './zones.js';
 const $=id=>document.getElementById(id), ns='http://www.w3.org/2000/svg';
 const fmt=value=>value.toLocaleString('cs',{maximumFractionDigits:1});
 const STALE_ZONE_MS=20*60*1000;
@@ -111,7 +111,7 @@ export function setupMap(getRows){
       };
       marker.addEventListener('click',event=>{if(!correcting){event.stopPropagation();select();}});marker.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select();}});svg.append(marker);
     }
-    for(let row=0;row<grid.rows;row++){const p=project({x:grid.minX,y:(grid.yEdges[row]+grid.yEdges[row+1])/2});svg.append(svgNode('text',{x:Math.max(8,p.x-6),y:p.y+3,'font-size':9,'text-anchor':'end',fill:'#66785b'},columnName(row)));}
+    for(const r of grid.regions)svg.append(svgNode('polygon',{points:r.polygon.map(([x,y])=>{const q=project({x,y});return `${q.x},${q.y}`;}).join(' '),fill:'none',stroke:'#4f6645','stroke-width':1.4,'stroke-dasharray':'5 3','pointer-events':'none'}));
     if(state.position){const p=project(state.position),marker=svgNode('g',{'pointer-events':'none'});marker.append(svgNode('circle',{cx:p.x,cy:p.y,r:6,fill:mode?'#b17a24':estimating()?'#183d59':'#889184',stroke:'white','stroke-width':2}));
       if(estimating()){const a=angleDelta(heading,reference)*Math.PI/180;marker.append(svgNode('line',{id:'mapDirection',x1:p.x,y1:p.y,x2:p.x+Math.sin(a)*19,y2:p.y-Math.cos(a)*19,stroke:'#183d59','stroke-width':3}));}svg.append(marker);
     }

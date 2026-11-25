@@ -31,10 +31,10 @@ body{margin:0}
   .zone .code{font-size:120pt}
   .zone .hint{font-size:11pt}
 }
-.sheet.compact{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr);padding:8mm;gap:0;align-items:stretch;justify-content:stretch}
+.sheet.compact{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,1fr);padding:8mm;gap:0;align-items:stretch;justify-content:stretch}
 .compact .tag{width:auto;aspect-ratio:auto;padding:2mm;box-shadow:none;border:1px dashed #aaa;justify-content:center;gap:1mm;overflow:hidden}
 .compact .tag .code{font-size:clamp(12px,3.4vw,20pt);font-weight:800;line-height:1}
-.compact .tag .qr{width:96%;aspect-ratio:1}
+.compact .tag .qr{width:auto;height:80%;max-width:96%;aspect-ratio:1}
 .compact .tag .qr svg{width:100%;height:100%;display:block}
 .compact .tagplan{grid-column:1/-1;width:auto;aspect-ratio:auto;box-shadow:none;padding:3mm 0 0;justify-content:flex-start;gap:2mm}
 .compact .tagplan h2{font-size:clamp(12px,2.6vw,14pt);margin:0}
