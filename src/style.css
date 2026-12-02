@@ -24,3 +24,5 @@ body.finder-open{overflow:hidden}
 .share-status.off{background:#eef0ec;color:#65746a}
 .share-panel{padding:12px 0}
 .share-panel #shareNow{margin-top:10px}
+.import-panel p{font-size:.9rem;line-height:1.45}.import-panel input[type=file]{display:block;margin:6px 0 10px;max-width:100%}
+.import-panel ul{margin:6px 0;padding-left:18px;font-size:.85rem}.import-actions{display:flex;gap:8px;flex-wrap:wrap}.import-summary{font-weight:600}.import-error{color:#9b2c1f}

@@ -1,5 +1,6 @@
 // Shared zone positions for all phones. Storage-agnostic: `store` has get(key) → object|null,
-// add(key, object) → writes only if the key is new (never overwrites), list(prefix) → keys.
+// add(key, object) → writes only if the key is new (never overwrites), list(prefix) → keys, put(key, object),
+// getAll(prefix) → {key: object} (imported product names, "produkt/<ean>").
 // Every scan is its own record "scan/<time>_<id>" (append only); positions are computed from them.
 import {validEan} from '../src/core.js';
 
@@ -30,6 +31,30 @@ export function validScans(body) {
   return {ok, rejected};
 }
 
+// Imported products that are not in the catalogue (name and code by EAN), so every phone can show them by name.
+// A newer import of the same EAN replaces the name; scans are never touched.
+const SKU = /^[\p{L}\p{N}_. -]{0,40}$/u;
+const text = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export function validProducts(body) {
+  if (!Array.isArray(body)) throw new RangeError('Očekávám pole produktů.');
+  if (body.length > MAX_BATCH) throw new RangeError(`Najednou nejvýš ${MAX_BATCH} produktů.`);
+  const ok = [], rejected = [];
+  for (const p of body) {
+    const name = text(p?.name, 120), sku = text(p?.sku, 40);
+    if (p && validEan(String(p.ean ?? '')) && name && SKU.test(sku)) ok.push({ean: p.ean, name, sku});
+    else rejected.push(typeof p?.ean === 'string' ? p.ean.slice(0, 14) : null);
+  }
+  return {ok, rejected};
+}
+export async function saveProducts(store, products, at = new Date().toISOString()) {
+  for (const p of products) await store.put(`produkt/${p.ean}`, {...p, at});
+  return {saved: products.length};
+}
+async function productNames(store) {
+  const all = (await store.getAll?.('produkt/')) || {};
+  return Object.fromEntries(Object.values(all).filter(p => p && validEan(String(p.ean))).map(p => [p.ean, {name: p.name, sku: p.sku || ''}]));
+}
+
 const keyOf = s => `scan/${s.at}_${s.id}`;
 export async function saveScans(store, scans, receivedAt = new Date().toISOString()) {
   let added = 0;
@@ -53,10 +78,10 @@ export async function positions(store, {planId, cell}) {
     summary.scans++;
   }
   if (keys.length) { summary.upTo = keys.at(-1); await store.put(summaryKey, summary); }
-  return {generatedAt: new Date().toISOString(), planId, cell, scans: summary.scans, items: summary.items};
+  return {generatedAt: new Date().toISOString(), planId, cell, scans: summary.scans, items: summary.items, products: await productNames(store)};
 }
 
-// HTTP layer shared by the Netlify functions and the local test server.
+// HTTP layer shared by the Vercel functions (api/) and the local test server.
 const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'}});
 export async function handle(request, store, expectedCode) {
   if (!expectedCode) return json(503, {error: 'Sdílení není nastavené (chybí kód skladu na serveru).'});
@@ -68,6 +93,12 @@ export async function handle(request, store, expectedCode) {
       const {ok, rejected} = validScans(await request.json());
       const result = await saveScans(store, ok);
       return json(200, {...result, accepted: ok.map(s => s.id), rejected});
+    }
+    if (request.method === 'POST' && url.pathname.endsWith('/api/produkty')) {
+      if (Number(request.headers.get('content-length') || 0) > 200_000) return json(413, {error: 'Příliš velký požadavek.'});
+      const {ok, rejected} = validProducts(await request.json());
+      const result = await saveProducts(store, ok);
+      return json(200, {...result, accepted: ok.map(p => p.ean), rejected});
     }
     if (request.method === 'GET' && url.pathname.endsWith('/api/polohy')) {
       const planId = url.searchParams.get('plan') || '', cell = Number(url.searchParams.get('bunka'));
@@ -89,5 +120,6 @@ export function memoryStore() {
     async add(key, value) { if (data.has(key)) return false; data.set(key, structuredClone(value)); return true; },
     async put(key, value) { data.set(key, structuredClone(value)); },
     async list(prefix) { return [...data.keys()].filter(k => k.startsWith(prefix)); },
+    async getAll(prefix) { return Object.fromEntries([...data].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v)])); },
   };
 }

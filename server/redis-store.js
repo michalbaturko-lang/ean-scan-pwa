@@ -3,12 +3,14 @@
 // integration (KV_REST_API_URL/TOKEN or UPSTASH_REDIS_REST_URL/TOKEN).
 import {Redis} from '@upstash/redis';
 
-const SCANS = 'ean-scan:scans', PREFIX = 'ean-scan:';
+const SCANS = 'ean-scan:scans', PRODUCTS = 'ean-scan:products', PREFIX = 'ean-scan:';
+// Imported product names ("produkt/<ean>") live in their own hash; a newer import replaces the name.
 export function redisStore(redis = Redis.fromEnv()) {
   return {
-    get: key => key.startsWith('scan/') ? redis.hget(SCANS, key) : redis.get(PREFIX + key),
+    get: key => key.startsWith('scan/') ? redis.hget(SCANS, key) : key.startsWith('produkt/') ? redis.hget(PRODUCTS, key) : redis.get(PREFIX + key),
     add: async (key, value) => (await redis.hsetnx(SCANS, key, value)) === 1,
-    put: (key, value) => redis.set(PREFIX + key, value),   // only the derived summary cache, rebuildable from scans
+    put: (key, value) => key.startsWith('produkt/') ? redis.hset(PRODUCTS, {[key]: value}) : redis.set(PREFIX + key, value),   // summary cache or product name
+    getAll: async prefix => prefix === 'produkt/' ? (await redis.hgetall(PRODUCTS)) || {} : {},
     list: async prefix => (await redis.hkeys(SCANS)).filter(k => k.startsWith(prefix)),
   };
 }

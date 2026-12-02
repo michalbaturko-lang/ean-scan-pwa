@@ -96,11 +96,36 @@ node tools/data.mjs polohy export-ze-skeneru.csv         # public/data/polohy.js
 
 Po nasazení je uvidí všichni stejně. Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
 
+## Import regálů ze souboru
+
+V aplikaci je panel „Import regálů ze souboru · Excel, CSV“. Přijme:
+
+- **Excel (.xlsx):** první list, první řádek jsou názvy sloupců.
+- **CSV:** oddělovač `;` nebo `,`, kódování UTF-8 i windows-1250.
+- **Export z EAN Scan:** CSV nebo ZIP s fotkami. Berou se jen scany se zónou a zachová se jejich id i čas, takže se na serveru nezdvojí.
+
+Sloupce se poznají podle názvu (velikost písmen a diakritika nevadí):
+
+| Údaj | Názvy sloupců |
+|---|---|
+| EAN (povinné) | EAN, GTIN, Čárový kód |
+| Zóna | Zóna, Poloha, Umístění, Místo, Pozice |
+| Název | Název, Název produktu, Produkt, Popis |
+| Kód | Kód produktu, SKU, Kód |
+
+Jak import probíhá:
+
+- **Náhled:** nejdřív se ukáže, kolik poloh a nových produktů soubor obsahuje a které řádky jsou chybné (neplatný EAN, zóna, která na mapě není). Zapisuje se až po „Importovat“.
+- **Polohy:** každá dvojice EAN + zóna se uloží jako scan v zóně (zdroj `import`, bez fotky) a se sdílením se odešle na server jako běžný scan.
+- **Nové produkty:** EAN mimo katalog s názvem nebo kódem se uloží jako produkt. Na serveru (`/api/produkty`) je pak vidí všechny telefony v Najdi i se jménem; rozměry se doplní z kódu produktu.
+- **Excel a nuly na začátku:** EAN, kterému Excel smazal úvodní nulu, se opraví, pokud pak sedí kontrolní číslice.
+- **Limity:** nejvýš 5 MB a 5000 řádků. Starý formát .xls je potřeba uložit jako .xlsx nebo CSV.
+
 ## Sdílení poloh mezi telefony (Vercel)
 
 Všechny telefony vidí v Najdi regál totožné polohy ze serveru. Každý telefon ukládá scany nejdřív u sebe a kopie scanů se zónou posílá na server (`POST /api/scany`): hned po scanu, každých 30 s a po návratu signálu. Najdi regál čte `GET /api/polohy` každých 20 s. Neodeslané scany vidí jen telefon, který je naskenoval, s označením „čeká na odeslání“. Na server jde jen EAN, zóna, čas, id scanu a id telefonu, fotky zůstávají v telefonu. Server scany jen připisuje (každý scan se zapíše jednou, opakované odeslání nic nezdvojí).
 
-Kód: `server/sync.js` (logika a ověření), `server/redis-store.js` (úložiště Upstash Redis), `api/scany.js`, `api/polohy.js` (Vercel Functions), `src/share.js` (telefon).
+Kód: `server/sync.js` (logika a ověření), `server/redis-store.js` (úložiště Upstash Redis), `api/scany.js`, `api/polohy.js`, `api/produkty.js` (Vercel Functions), `src/share.js` (telefon).
 
 Nastavení na Vercelu (jednou, dělá správce projektu):
 1. Projekt `ean-scan-pwa` → Storage / Marketplace → **Upstash Redis** → připojit k projektu (přidá proměnné `KV_REST_API_URL` a `KV_REST_API_TOKEN`). Před potvrzením zkontrolujte tarif a limity.

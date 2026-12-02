@@ -197,7 +197,14 @@ export function setupMap(getRows){
     try{await within(loadSaved(),5000);}
     catch(error){fallback(error.message);}
   }
-  return {snapshot,setZone,refresh:draw,load};
+  // For imports from a file: the location a zone scan in `code` would have on the current map (null = no such zone).
+  function zoneLocation(code){
+    if(!state)fallback('úložiště telefonu ještě neodpovědělo');
+    const zone=grid.byCode.get(code);
+    return zone?{mapId:state.id,x:zone.cx,y:zone.cy,steps:0,anchorAt:null,method:'zone',heading:null,zone:code}:null;
+  }
+  function zoneCodes(){if(!state)fallback('úložiště telefonu ještě neodpovědělo');return new Set(grid.byCode.keys());}
+  return {snapshot,setZone,refresh:draw,load,zoneLocation,zoneCodes};
   async function loadSaved(){
     const saved=await getMeta('garageMap');
     if(gaveUp){persist();return;}  // Too late: the fallback map is in use and scans refer to it, so it is saved instead.

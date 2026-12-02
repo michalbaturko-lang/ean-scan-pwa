@@ -1,6 +1,7 @@
 import './style.css';
 import {setupMap} from './map.js';
-import {push as pushShared, getCode, setCode} from './share.js';
+import {push as pushShared, getCode, setCode, addProducts} from './share.js';
+import {readTable, planImport} from './importer.js';
 import {photoArchive,downloadBlob} from './photos.js';
 import {shelfPhoto} from './shelf-photo.js';
 import {createFeedback} from './feedback.js';
@@ -105,6 +106,46 @@ async function syncShared(){
 }
 $('shareForm').onsubmit=async e=>{e.preventDefault();await setCode($('shareCode').value);$('shareCode').value='';$('sharePanel').open=false;syncShared();};
 $('shareNow').onclick=()=>syncShared();
+// Import from a file: read and check first, show what will happen, write only after the user confirms.
+let importPlan=null;
+const plural=(n,one,few,many)=>n===1?one:n>1&&n<5?few:many;
+function importShow(lines,{error=false,confirm=false}={}){
+  const box=$('importResult');box.replaceChildren(...lines.map(([tag,text,cls])=>{const e=document.createElement(tag);if(Array.isArray(text))e.append(...text.map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));else e.textContent=text;if(cls)e.className=cls;return e;}));
+  if(error)box.firstChild?.classList.add('import-error');
+  $('importConfirm').hidden=!confirm;$('importCancel').hidden=!confirm;
+}
+async function catalogEans(){try{const r=await fetch('./data/regaly.json',{cache:'no-cache'});const c=await r.json();return new Set(c.items.flatMap(p=>p.eans||[p.ean]));}catch{return new Set();}}
+$('importFile').onchange=async()=>{
+  const file=$('importFile').files[0];importPlan=null;if(!file){importShow([]);return;}
+  importShow([['p','Čtu soubor '+file.name+'…']]);
+  try{
+    const {rows,source}=readTable(file.name,new Uint8Array(await file.arrayBuffer()));
+    const plan=planImport(rows,{zones:inventoryMap.zoneCodes(),known:await catalogEans()});
+    const lines=[['p',`${source} · ${rows.length} ${plural(rows.length,'řádek','řádky','řádků')}: ${plan.positions.length} ${plural(plan.positions.length,'poloha','polohy','poloh')} regálů, ${plan.products.length} ${plural(plan.products.length,'nový produkt','nové produkty','nových produktů')} mimo katalog.`,'import-summary']];
+    if(plan.appExport)lines.push(['p','Export z EAN Scan: beru jen scany se zónou. Zóny ze starší mapy mohou znamenat jiné místo.']);
+    if(plan.errors.length)lines.push(['p',`${plan.errors.length} ${plural(plan.errors.length,'řádek','řádky','řádků')} nepůjde importovat:`,'import-error'],['ul',plan.errors.slice(0,8).map(e=>`řádek ${e.line}: ${e.message}`)]);
+    if(plan.errors.length>8)lines.push(['p',`… a dalších ${plan.errors.length-8}.`]);
+    if(!plan.positions.length&&!plan.products.length){importShow([...lines,['p','Není co importovat.','import-error']]);return;}
+    importPlan={plan,name:file.name};importShow(lines,{confirm:true});
+  }catch(error){importShow([['p','Soubor se nepodařilo přečíst: '+error.message]],{error:true});}
+};
+$('importCancel').onclick=()=>{importPlan=null;$('importFile').value='';importShow([]);};
+$('importConfirm').onclick=async()=>{
+  if(!importPlan)return;const {plan,name}=importPlan;importPlan=null;$('importConfirm').hidden=true;$('importCancel').hidden=true;
+  let saved=0,already=0,failed=0;
+  for(const p of plan.positions){
+    const location=inventoryMap.zoneLocation(p.zone);if(!location){failed++;continue;}
+    const scan={id:p.id||crypto.randomUUID(),ean:p.ean,at:p.at,deviceId,source:'import',location,photo:null,photoAt:null,photoKind:null};
+    try{await saveScan(scan);rows.push(scan);saved++;}catch(error){if(error?.name==='ConstraintError')already++;else failed++;}
+  }
+  rows.sort((a,b)=>a.at.localeCompare(b.at));render();inventoryMap.refresh();
+  let productsOk=true;if(plan.products.length)await addProducts(plan.products).catch(()=>{productsOk=false;});
+  $('importFile').value='';
+  importShow([['p',`✓ Import ${name}: uloženo ${saved} ${plural(saved,'poloha','polohy','poloh')}${already?`, ${already} už v telefonu bylo`:''}${plan.products.length&&productsOk?`, ${plan.products.length} ${plural(plan.products.length,'produkt','produkty','produktů')} přidáno do Najdi`:''}.`,'import-summary'],
+    ...(failed||!productsOk?[['p',`Nepodařilo se uložit: ${failed} ${plural(failed,'poloha','polohy','poloh')}${productsOk?'':' a produkty'}. Zkuste import znovu.`,'import-error']]:[]),
+    ['p',(await getCode().catch(()=>''))?'Odesílám na server, ostatní telefony je uvidí v Najdi.':'Sdílení je vypnuté: zadejte kód skladu, pak se import odešle i ostatním telefonům.']]);
+  syncShared();
+};
 setInterval(()=>{if(!document.hidden)syncShared();},30000);
 addEventListener('online',()=>syncShared());
 $('closeFinder').onclick=closeFinder;
