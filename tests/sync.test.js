@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {codeOk, validScans, saveScans, positions, handle, memoryStore, MAX_BATCH} from '../server/sync.js';
+import {codeOk, validScans, validProducts, saveScans, positions, handle, memoryStore, MAX_BATCH} from '../server/sync.js';
 
 const scan = (id, ean, zone, at, extra = {}) => ({id, ean, zone, cell: 5, at, planId: 'dxf-2026-11-24c', deviceId: 'phone-aaaa-1', ...extra});
 const CODE = 'sklad-2026-tajne';
@@ -64,14 +64,38 @@ test('HTTP: code required, POST then GET, bad input answered with 400, missing s
 
 test('Redis store adapter: scans are written only once (HSETNX), summary kept apart', async () => {
   const {redisStore} = await import('../server/redis-store.js');
-  const hash = new Map(), kv = new Map();
+  const hash = new Map(), kv = new Map(), products = new Map();
   const fake = {
     hget: async (h, f) => hash.get(f) ?? null, hsetnx: async (h, f, v) => (hash.has(f) ? 0 : (hash.set(f, v), 1)),
     hkeys: async () => [...hash.keys()], get: async k => kv.get(k) ?? null, set: async (k, v) => { kv.set(k, v); return 'OK'; },
+    hset: async (h, obj) => { for (const [f, v] of Object.entries(obj)) products.set(f, v); return 1; }, hgetall: async () => products.size ? Object.fromEntries(products) : null,
   };
   const store = redisStore(fake);
   const s = {id: 'aaaaaaaa-1', ean: '8594231412920', zone: 'B1', cell: 5, at: '2026-11-24T10:00:00.000Z', planId: 'dxf-2026-11-24c', deviceId: null};
   assert.deepEqual(await saveScans(store, [s, s]), {added: 1, duplicates: 1});
   assert.deepEqual((await positions(store, {planId: 'dxf-2026-11-24c', cell: 5})).items['8594231412920'].map(z => z.zone), ['B1']);
   assert.equal(hash.size, 1); assert.ok([...kv.keys()].every(k => k.startsWith('ean-scan:souhrn/')));
+  assert.deepEqual((await positions(store, {planId: 'dxf-2026-11-24c', cell: 5})).products, {});
+  await store.put('produkt/4006381333931', {ean: '4006381333931', name: 'Nový regál', sku: 'N1', at: 'x'});
+  assert.equal(products.size, 1); assert.equal(hash.size, 1, 'product names never go into the scan hash');
+  assert.deepEqual((await positions(store, {planId: 'dxf-2026-11-24c', cell: 5})).products, {'4006381333931': {name: 'Nový regál', sku: 'N1'}});
+});
+
+test('imported products: validated, names cleaned, newer import replaces the name, shown with positions', async () => {
+  const {ok, rejected} = validProducts([
+    {ean: '4006381333931', name: '  Regál <b>nový</b>\n 180 cm ', sku: '18090405875Z'},
+    {ean: '4006381333932', name: 'špatný EAN'}, {ean: '96385074', name: ''}, {ean: '96385074', name: 'X', sku: 'a;drop'},
+  ]);
+  assert.deepEqual(ok, [{ean: '4006381333931', name: 'Regál  b nový /b  180 cm'.replace(/\s+/g, ' '), sku: '18090405875Z'}]);
+  assert.equal(rejected.length, 3);
+  assert.throws(() => validProducts({}), RangeError);
+  const store = memoryStore();
+  const post = body => handle(req('POST', '/api/produkty', {body}), store, CODE);
+  assert.equal((await post([{ean: '4006381333931', name: 'Starý název'}])).status, 200);
+  const r = await post([{ean: '4006381333931', name: 'Nový název', sku: 'N1'}, {ean: 'x', name: 'y'}]);
+  assert.deepEqual(await r.json(), {saved: 1, accepted: ['4006381333931'], rejected: ['x']});
+  assert.equal((await handle(req('POST', '/api/produkty', {body: [], code: 'spatny-kod'}), store, CODE)).status, 401);
+  const get = await (await handle(req('GET', '/api/polohy?plan=nacrt-2026-11-25g&bunka=5'), store, CODE)).json();
+  assert.deepEqual(get.products, {'4006381333931': {name: 'Nový název', sku: 'N1'}});
+  assert.equal(get.scans, 0);
 });

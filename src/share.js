@@ -3,7 +3,7 @@
 import {GARAGE, DEFAULT_CELL, validCell} from './zones.js';
 import {allScans, getMeta, setMeta, metaKeys} from './store.js';
 
-const CODE = 'skladKod', SENT = 'odeslaneScany', CACHE = 'sdilenePolohy';
+const CODE = 'skladKod', SENT = 'odeslaneScany', CACHE = 'sdilenePolohy', PRODUCTS = 'importProdukty', SENT_PRODUCTS = 'odeslaneProdukty';
 export const getCode = async () => (await getMeta(CODE)) || '';
 export const setCode = code => setMeta(CODE, String(code || '').trim());
 
@@ -23,6 +23,20 @@ export async function pending() {
   return {list: scans.filter(s => !sent.has(s.id)), cell};
 }
 
+// Products imported from a file (EANs not in the catalogue): kept in the phone, sent to the server like scans.
+// A product counts as sent when the server confirmed exactly this version (its import time).
+export const importedProducts = async () => (await getMeta(PRODUCTS)) || {};
+export async function addProducts(list) {
+  const all = await importedProducts(), at = new Date().toISOString();
+  for (const p of list) all[p.ean] = {ean: p.ean, name: p.name, sku: p.sku || '', at};
+  await setMeta(PRODUCTS, all);
+}
+async function pendingProducts() {
+  const sent = (await getMeta(SENT_PRODUCTS)) || {};
+  return Object.values(await importedProducts()).filter(p => sent[p.ean] !== p.at);
+}
+const waitingCount = async () => (await pending()).list.length + (await pendingProducts()).length;
+
 async function request(path, init = {}) {
   const code = await getCode();
   if (!code) throw Object.assign(Error('Chybí kód skladu.'), {kind: 'code'});
@@ -34,7 +48,8 @@ async function request(path, init = {}) {
 }
 
 let running = null;
-// Sends all unsent zone scans (in batches). Accepted and rejected ids are both marked, so a bad record never blocks the queue.
+// Sends all unsent zone scans and imported products (in batches). Accepted and rejected ones are both marked, so a bad
+// record never blocks the queue.
 export function push() {
   return running ??= (async () => {
     try {
@@ -45,9 +60,17 @@ export function push() {
         const done = new Set([...((await getMeta(SENT)) || []), ...result.accepted, ...result.rejected.filter(Boolean)]);
         await setMeta(SENT, [...done]);
       }
-      return {ok: true, waiting: (await pending()).list.length};
+      const products = await pendingProducts();
+      for (let i = 0; i < products.length; i += 200) {
+        const batch = products.slice(i, i + 200);
+        const result = await request('./api/produkty', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(batch.map(({ean, name, sku}) => ({ean, name, sku})))});
+        const done = new Set([...result.accepted, ...result.rejected.filter(Boolean)]), sent = (await getMeta(SENT_PRODUCTS)) || {};
+        for (const p of batch) if (done.has(p.ean)) sent[p.ean] = p.at;
+        await setMeta(SENT_PRODUCTS, sent);
+      }
+      return {ok: true, waiting: await waitingCount()};
     } catch (error) {
-      return {ok: false, waiting: (await pending().catch(() => ({list: []}))).list.length, error: error.message, kind: error.kind || (navigator.onLine === false ? 'offline' : 'network')};
+      return {ok: false, waiting: await waitingCount().catch(() => 0), error: error.message, kind: error.kind || (navigator.onLine === false ? 'offline' : 'network')};
     } finally { running = null; }
   })();
 }

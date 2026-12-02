@@ -1,9 +1,9 @@
 import './style.css';
 import './regaly.css';
 import {GARAGE, DEFAULT_CELL, validCell, zoneGrid, planSvg} from './zones.js';
-import {filterCatalog, facets, locationsFromScans, mergeLocations, zonesOfItem} from './catalog.js';
+import {filterCatalog, facets, locationsFromScans, mergeLocations, zonesOfItem, parseSku} from './catalog.js';
 import {openStore} from './store.js';
-import {getCode, setCode, pending, currentZoneScans, sharedPositions} from './share.js';
+import {getCode, setCode, pending, currentZoneScans, sharedPositions, importedProducts} from './share.js';
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 // Opened as a panel inside the scanner app: no own header (the panel has the way back).
@@ -23,17 +23,18 @@ async function liveData() {
   try {
     await openStore();
     const code = await getCode();
-    if (!code) { const {scans, cell} = await currentZoneScans(); return {code: false, cell, server: null, local: locationsFromScans(scans, () => true)}; }
+    const products = await importedProducts();
+    if (!code) { const {scans, cell} = await currentZoneScans(); return {code: false, cell, server: null, products, local: locationsFromScans(scans, () => true)}; }
     const {list, cell} = await pending();
     const server = await sharedPositions(cell);
-    return {code: true, cell, server, local: locationsFromScans(list, () => true)};
-  } catch (error) { return {code: false, cell: null, server: null, local: {}, error: `${error?.name || 'Error'}: ${error?.message || error}`}; }
+    return {code: true, cell, server, products, local: locationsFromScans(list, () => true)};
+  } catch (error) { return {code: false, cell: null, server: null, products: {}, local: {}, error: `${error?.name || 'Error'}: ${error?.message || error}`}; }
 }
 
 async function finder() {
   const [catalog, snapshot] = await Promise.all([json('./data/regaly.json'), json('./data/polohy.json').catch(() => null)]);
   // The catalogue shows at once; positions are added when the phone's storage and the server answer.
-  const live = {pending: true, local: {}, server: null, cell: null};
+  const live = {pending: true, local: {}, server: null, products: {}, cell: null};
   const snapshotOk = snapshot && snapshot.planId === GARAGE.planId && Object.keys(snapshot.items || {}).length > 0;
   const known = new Set(catalog.items.flatMap(p => p.eans || [p.ean]));
   let locations, extra, items, grid, zonesOf, waiting;
@@ -42,8 +43,15 @@ async function finder() {
     locations = mergeLocations(snapshotOk ? snapshot.items : {}, serverItems, live.local);
     // A zone known only from this phone's unsent scans is "waiting": other phones do not see it yet.
     waiting = new Set(live.code ? Object.entries(live.local).flatMap(([ean, zones]) => zones.filter(z => !(serverItems[ean] || []).some(x => x.zone === z.zone)).map(z => ean + '|' + z.zone)) : []);
-    // Scanned EANs that are not in the catalogue are still listed (and findable by EAN), marked as unknown.
-    extra = Object.keys(locations).filter(ean => !known.has(ean)).map(ean => ({sku: '', ean, eans: [ean], name: `EAN ${ean} · není v katalogu e-shopu`, series: '', height: null, width: null, depth: null, shelves: null, load: null, finish: '', colour: '', unknown: true}));
+    // EANs that are not in the catalogue are still listed (and findable by EAN): with the name and code from an import
+    // (this phone's or the server's, the same for every phone), otherwise marked as unknown. Dimensions come from the code.
+    const names = {...(live.server?.products || {}), ...live.products};
+    extra = [...new Set([...Object.keys(locations), ...Object.keys(names)])].filter(ean => !known.has(ean)).map(ean => {
+      const n = names[ean], p = n?.sku ? parseSku(n.sku) : null;
+      return n ? {sku: n.sku || '', ean, eans: [ean], name: n.name, series: p?.series || '', height: p?.height ?? null, width: p?.width ?? null, depth: p?.depth ?? null,
+        shelves: p?.shelves ?? null, load: p?.load ?? null, finish: p?.finish || '', colour: p?.colour || '', imported: true}
+        : {sku: '', ean, eans: [ean], name: `EAN ${ean} · není v katalogu e-shopu`, series: '', height: null, width: null, depth: null, shelves: null, load: null, finish: '', colour: '', unknown: true};
+    });
     items = [...extra, ...catalog.items];
     grid = zoneGrid(GARAGE.outline, live.cell ?? DEFAULT_CELL);
     zonesOf = new Map(items.map(p => [p, zonesOfItem(p, locations)]));
@@ -53,7 +61,7 @@ async function finder() {
       : !live.code ? `Sdílení se skladem je vypnuté: vidíte jen scany z tohoto telefonu (${standalone ? 'aplikace z plochy' : 'prohlížeč'}). Zadejte kód skladu níže.`
       : live.server?.live ? `Sdílené polohy ze serveru (stejné na všech telefonech), aktualizováno ${new Date(live.server.generatedAt).toLocaleTimeString('cs')}.`
       : `Server nedostupný (${live.server?.error || 'bez připojení'}) – zobrazuji poslední stažené polohy${live.server?.generatedAt ? ' z ' + new Date(live.server.generatedAt).toLocaleString('cs') : ''}.`;
-    $('dataInfo').textContent = `${source}${waiting.size ? ` Čeká na odeslání z tohoto telefonu: ${waiting.size} ${waiting.size === 1 ? 'poloha' : 'polohy'} (ostatní je zatím nevidí).` : ''} Katalog: ${catalog.items.length} druhů regálů, polohu má ${located}.` + (extra.length ? ` Naskenováno ${extra.length} EAN mimo katalog.` : '');
+    $('dataInfo').textContent = `${source}${waiting.size ? ` Čeká na odeslání z tohoto telefonu: ${waiting.size} ${waiting.size === 1 ? 'poloha' : 'polohy'} (ostatní je zatím nevidí).` : ''} Katalog: ${catalog.items.length} druhů regálů, polohu má ${located}.` + (extra.length ? ` Mimo katalog: ${extra.length} (${extra.filter(p => p.imported).length} z importu).` : '');
     $('codeForm').hidden = live.pending || live.code;
   }
   async function reload() { Object.assign(live, {error: null, server: null}, await liveData(), {pending: false}); refreshData(); render(); }
@@ -83,7 +91,7 @@ async function finder() {
       const id = p.sku + p.ean, zones = zonesOf.get(p);
       const li = el('li', id === selected ? 'selected' : '');
       const button = el('button', 'item'); button.type = 'button'; button.setAttribute('aria-pressed', String(id === selected));
-      button.append(el('b', '', p.name), el('span', 'meta', [dims(p), p.shelves && `${p.shelves} polic`, p.load && `${p.load} kg`, p.finish, p.colour].filter(Boolean).join(' · ')), el('span', 'sku', p.unknown ? 'Rozměr neznámý – najdete ho podle EAN' : `${p.sku} · EAN ${(p.eans || [p.ean]).join(', ') || '–'}`));
+      button.append(el('b', '', p.name), el('span', 'meta', [dims(p), p.shelves && `${p.shelves} polic`, p.load && `${p.load} kg`, p.finish, p.colour].filter(Boolean).join(' · ')), el('span', 'sku', p.unknown ? 'Rozměr neznámý – najdete ho podle EAN' : `${p.sku ? p.sku + ' · ' : ''}EAN ${(p.eans || [p.ean]).join(', ') || '–'}${p.imported ? ' · z importu' : ''}`));
       const where = el('span', 'zones');
       if (zones.length) where.append(...zones.map(z => { const w = (p.eans || [p.ean]).some(e => waiting.has(e + '|' + z.zone)); const c = el('span', w ? 'chip waiting' : 'chip', w ? z.zone + ' · čeká na odeslání' : z.zone); return c; }));
       else where.append(el('span', 'unknown', 'Poloha zatím neznámá'));
