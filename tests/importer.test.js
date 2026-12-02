@@ -48,19 +48,22 @@ test('CSV with Czech headers, windows-1250, semicolons; products without zone; b
   assert.match(plan.errors[1].message, /Zóna „Z99“ na mapě skladu není/);
 });
 
-test('the app\'s own CSV export: only zone scans, original scan id and time kept, newest per EAN and zone', () => {
+test('the app\'s own CSV export: zone-tag and manually placed scans, original scan id and time kept, newest per EAN and zone', () => {
   const scans = [
     {id: 'aaaaaaaa-1111', ean: '8594231412920', at: '2026-11-30T08:00:00.000Z', deviceId: 'phone-1', source: 'camera', location: {mapId: 'm', x: 1, y: 2, method: 'zone', zone: 'B3'}},
     {id: 'aaaaaaaa-2222', ean: '8594231412920', at: '2026-11-30T09:00:00.000Z', deviceId: 'phone-1', source: 'camera', location: {mapId: 'm', x: 1, y: 2, method: 'zone', zone: 'B3'}},
     {id: 'aaaaaaaa-3333', ean: '8594231412623', at: '2026-11-30T09:30:00.000Z', deviceId: 'phone-1', source: 'camera', location: {mapId: 'm', x: 5, y: 5, method: 'manual', zone: 'B9'}},
+    {id: 'aaaaaaaa-5555', ean: '8594231412623', at: '2026-11-30T09:40:00.000Z', deviceId: 'phone-1', source: 'camera', location: {mapId: 'm', x: 5, y: 5, method: 'step-estimate', zone: 'B9'}},
     {id: 'aaaaaaaa-4444', ean: '8594231412623', at: '2026-11-30T10:00:00.000Z', deviceId: 'phone-1', source: 'camera', location: null},
   ];
   const zipped = zipSync({'ean-scany.csv': strToU8(csv(scans)), 'fotky/x.jpg': new Uint8Array([1, 2, 3])});
   for (const [name, bytes] of [['ean-scany.csv', strToU8(csv(scans))], ['ean-scany-fotky.zip', zipped]]) {
     const {rows} = readTable(name, bytes), plan = planImport(rows, {zones, now: NOW});
     assert.equal(plan.appExport, true);
-    assert.deepEqual(plan.positions, [{ean: '8594231412920', zone: 'B3', at: '2026-11-30T09:00:00.000Z', id: 'aaaaaaaa-2222', line: 3}], name);
-    assert.equal(plan.skipped, 2); assert.deepEqual(plan.errors, []);
+    assert.deepEqual(plan.positions, [{ean: '8594231412920', zone: 'B3', at: '2026-11-30T09:00:00.000Z', id: 'aaaaaaaa-2222', line: 3},
+      {ean: '8594231412623', zone: 'B9', at: '2026-11-30T09:30:00.000Z', id: 'aaaaaaaa-3333', line: 4}], name);
+    assert.equal(plan.manual, 1); assert.equal(plan.estimated, 1);
+    assert.equal(plan.skipped, 2, 'step estimate and the scan without location'); assert.deepEqual(plan.errors, []);
   }
 });
 

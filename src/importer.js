@@ -1,7 +1,7 @@
 // Import of shelf positions and products from a file: Excel (.xlsx), CSV or the app's own export (CSV or ZIP).
 // Pure functions (no DOM), so they run in the browser and in node tests. Nothing here writes anything.
 import {unzipSync, strFromU8} from 'fflate';
-import {parseCsv} from './catalog.js';
+import {parseCsv, placedInZone} from './catalog.js';
 import {validEan} from './core.js';
 
 // Limits (user 2. 12. 2026: at least 15 000 rows): 20 000 rows, 20 MB.
@@ -110,10 +110,13 @@ export function planImport(rows, {zones, known = new Set(), now = new Date().toI
   if (!col.ean) throw Error('V souboru chybí sloupec s EAN (např. „EAN“). Zkontrolujte první řádek tabulky.');
   const appExport = rows[0].location_method !== undefined && rows[0].scan_id !== undefined;
   const positions = new Map(), products = new Map(), errors = [];
-  let skipped = 0, knownWithoutZone = 0;
+  let skipped = 0, knownWithoutZone = 0, manual = 0, estimated = 0;
   rows.forEach((r, i) => {
     const line = i + 2, rawEan = r[col.ean], rawZone = col.zone ? r[col.zone] : '';
-    if (appExport && r.location_method !== 'zone') { skipped++; return; }
+    // App export: a scan placed by the zone tag or by tapping "Jsem tady" on the map has a reliable zone; a step estimate
+    // (experimental) does not, so it is left out and counted.
+    if (appExport && !placedInZone(r.location_method, normalizeZone(r.zone))) { if (r.location_method === 'step-estimate') estimated++; skipped++; return; }
+    if (appExport && r.location_method === 'manual') manual++;
     if (!String(rawEan ?? '').trim() && !String(rawZone ?? '').trim()) { skipped++; return; }
     const ean = normalizeEan(rawEan);
     if (!ean) { errors.push({line, message: `EAN „${clean(rawEan, 20)}“ není platný (8 nebo 13 číslic s kontrolní číslicí).`}); return; }
@@ -131,5 +134,5 @@ export function planImport(rows, {zones, known = new Set(), now = new Date().toI
       if (!positions.has(key) || (positions.get(key).at < at)) positions.set(key, {ean, zone, at, id, line});
     }
   });
-  return {positions: [...positions.values()], products: [...products.values()], errors, skipped, knownWithoutZone, appExport, columns: col};
+  return {positions: [...positions.values()], products: [...products.values()], errors, skipped, knownWithoutZone, manual, estimated, appExport, columns: col};
 }

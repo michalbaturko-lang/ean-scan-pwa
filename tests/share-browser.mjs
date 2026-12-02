@@ -42,6 +42,16 @@ async function phone(name) {
       await page.waitForFunction(n => document.getElementById('count').textContent === String(n), count); await scene('blank');
       await page.locator('#stop').click();
     },
+    // Place by tapping "Jsem tady" on the map (no zone tag), then scan a box. Returns the zone the app computed.
+    async scanHere(box, count) {
+      await page.locator('#correctPosition').click(); const map = await page.locator('#warehouseMap').boundingBox();
+      await page.mouse.click(map.x + map.width * .8, map.y + map.height * .3);
+      const zone = (/zóna ([A-Z]\d+)/.exec(await page.locator('#mapPosition').innerText()) || [])[1];
+      await page.locator('#start').click(); await page.waitForFunction(() => !document.getElementById('stop').hidden);
+      await scene(box); await feedback('zaber celý regál'); await scene('shelf'); await page.locator('#captureNow').click();
+      await page.waitForFunction(n => document.getElementById('count').textContent === String(n), count); await scene('blank');
+      await page.locator('#stop').click(); return zone;
+    },
     // Zones per located product as shown by the in-app finder panel: "name → zones".
     async finder() {
       await page.locator('#openFinder').click();
@@ -87,7 +97,15 @@ try {
   assert.ok(finalC.rows.some(r => /modrý → C3, B1$/.test(r)), 'newest zone first, on every phone: ' + finalC.rows.join(' | '));
   assert.deepEqual(finalA.rows, finalC.rows); assert.deepEqual(finalB.rows, finalC.rows);
   assert.equal([...site.store.data.keys()].filter(k => k.startsWith('scan/')).length, 3, 'server holds exactly the three scans');
+
+  // A places itself with "Jsem tady" (no zone tag) and scans: the scan is shared like a zone-tag scan and C finds it.
+  const here = await A.scanHere('robust', 2);
+  assert.match(here || '', /^[A-D]\d+$/, 'the tap lands in a zone');
+  await A.shareStatus(/Vše sdíleno/);
+  assert.equal([...site.store.data.keys()].filter(k => k.startsWith('scan/')).length, 4, 'the manually placed scan reached the server');
+  await C.page.reload(); await C.page.waitForFunction(() => /Sdílené polohy ze serveru/.test(document.getElementById('dataInfo').textContent));
+  assert.ok((await readFinder(C.page)).rows.some(r => new RegExp(`robustní lakovaný.*→ ${here}(,|$)`).test(r)), 'C sees the manually placed scan in ' + here);
   await C.page.screenshot({path: 'test-results/share-phone-C.png', fullPage: false});
   assert.deepEqual(errors, []);
-  console.log('PASS: three phones – code required; A and B scans shared; worker phone C enters the code and sees both; A, B and C show identical positions; offline scan on B kept, marked waiting only on B, sent when back online, then identical on all three; server stores each scan once.');
+  console.log('PASS: three phones – code required; scan placed with "Jsem tady" shared and found by C; A and B scans shared; worker phone C enters the code and sees both; A, B and C show identical positions; offline scan on B kept, marked waiting only on B, sent when back online, then identical on all three; server stores each scan once.');
 } catch (e) { console.log('DIAGNOSTICS', errors); throw e; } finally { await browser.close(); await site.close(); }

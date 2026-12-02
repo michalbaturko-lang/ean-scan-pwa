@@ -31,12 +31,14 @@ const SCANS = [
   scan('3', '8594231410001', '2026-11-24T10:00:00Z', 'new', 'B3'),
   scan('4', '8594231415099', '2026-11-20T10:00:00Z', 'old', 'A1'),
   scan('5', '8594231415099', '2026-11-24T10:30:00Z', 'new', null, 'manual'),
+  scan('6', '8594231410001', '2026-11-24T11:00:00Z', 'new', 'C7', 'manual'),
+  scan('7', '8594231410001', '2026-11-24T12:00:00Z', 'new', 'D9', 'step-estimate'),
 ];
 
-test('locations from the app export: newest map only, one entry per zone, newest first', () => {
+test('locations from the app export: zone tag and "Jsem tady" count, step estimate does not; newest map only, newest first', () => {
   const {mapId, items} = locationsFromRows(parseCsv(csv(SCANS)));
   assert.equal(mapId, 'new');
-  assert.deepEqual(items, {'8594231410001': [{zone: 'B3', at: '2026-11-24T10:00:00Z', count: 2}, {zone: 'D5', at: '2026-11-24T09:00:00Z', count: 1}]});
+  assert.deepEqual(items, {'8594231410001': [{zone: 'C7', at: '2026-11-24T11:00:00Z', count: 1}, {zone: 'B3', at: '2026-11-24T10:00:00Z', count: 2}, {zone: 'D5', at: '2026-11-24T09:00:00Z', count: 1}]});
   assert.deepEqual(locationsFromRows(parseCsv(csv(SCANS)), {mapId: 'old'}).items, {'8594231415099': [{zone: 'A1', at: '2026-11-20T10:00:00Z', count: 1}]});
   assert.deepEqual(locationsFromRows([]), {mapId: null, items: {}});
 });
@@ -45,8 +47,8 @@ test('device scans and shared file merge into one list', () => {
   const device = locationsFromScans(SCANS, 'new');
   const shared = {'8594231410001': [{zone: 'F7', at: '2026-11-25T07:00:00Z', count: 1}], '8594231415099': [{zone: 'A1', at: '2026-11-20T10:00:00Z', count: 1}]};
   const all = mergeLocations(shared, device);
-  assert.deepEqual(all['8594231410001'].map(z => z.zone), ['F7', 'B3', 'D5']);
-  assert.equal(all['8594231410001'][1].count, 2);
+  assert.deepEqual(all['8594231410001'].map(z => z.zone), ['F7', 'C7', 'B3', 'D5'], 'manual C7 included, step-estimate D9 not');
+  assert.equal(all['8594231410001'][2].count, 2);
   assert.deepEqual(all['8594231415099'].map(z => z.zone), ['A1']);
 });
 

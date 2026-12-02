@@ -2,18 +2,19 @@
 // Scans stay in the phone first; this module only sends copies of zone scans and remembers which ids were sent.
 import {GARAGE, DEFAULT_CELL, validCell} from './zones.js';
 import {allScans, getMeta, setMeta, metaKeys} from './store.js';
+import {placedInZone} from './catalog.js';
 
 const CODE = 'skladKod', SENT = 'odeslaneScany', CACHE = 'sdilenePolohy', PRODUCTS = 'importProdukty', SENT_PRODUCTS = 'odeslaneProdukty';
 export const getCode = async () => (await getMeta(CODE)) || '';
 export const setCode = code => setMeta(CODE, String(code || '').trim());
 
-// Zone scans that belong to the current floor plan (archived older-plan maps are excluded).
+// Scans with a reliable zone (zone tag or "Jsem tady") that belong to the current floor plan (archived older-plan maps excluded).
 export async function currentZoneScans() {
   const old = new Set((await metaKeys()).filter(k => typeof k === 'string' && k.startsWith('garageMapArchive:')).map(k => k.slice(17)));
   const map = await getMeta('garageMap');
   if (map && map.planId !== GARAGE.planId) old.add(map.id);
   const cell = map && map.planId === GARAGE.planId && validCell(map.cell) ? map.cell : DEFAULT_CELL;
-  const scans = (await allScans()).filter(s => s.location?.method === 'zone' && s.location.zone && s.location.mapId && !old.has(s.location.mapId));
+  const scans = (await allScans()).filter(s => placedInZone(s.location?.method, s.location?.zone) && s.location.mapId && !old.has(s.location.mapId));
   return {scans, cell};
 }
 
