@@ -3,6 +3,7 @@ import './regaly.css';
 import {GARAGE, DEFAULT_CELL, validCell, zoneGrid, planSvg} from './zones.js';
 import {filterCatalog, facets, locationsFromScans, mergeLocations, zonesOfItem, parseSku} from './catalog.js';
 import {openStore} from './store.js';
+import {readEan} from './ean-camera.js';
 import {getCode, setCode, pending, currentZoneScans, sharedPositions, importedProducts} from './share.js';
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -120,6 +121,32 @@ async function finder() {
     $('plan').innerHTML = planSvg(grid, GARAGE.outline, {highlight, hiFill: '#f2c14e', hiText: '#102d29'});
     $('selection').textContent = text + (unknownZones.length ? ` Zóny ${unknownZones.join(', ')} na mapě nejsou (jiná velikost zón).` : '');
   }
+  // Scan an EAN from a box: the camera reads it, the search is filled and the product (if known) is selected on the map.
+  let scanning = null;
+  async function scanEan() {
+    if (scanning) return;
+    scanning = new AbortController();
+    $('eanCamera').hidden = false; $('eanCamera').classList.remove('found'); $('eanHint').textContent = 'Spouštím kameru…'; $('scanEan').disabled = true;
+    $('eanCamera').scrollIntoView({behavior: 'smooth', block: 'center'});
+    try {
+      const reading = readEan($('eanVideo'), {signal: scanning.signal});
+      $('eanHint').textContent = 'Namiřte kameru na čárový kód na krabici';
+      const ean = await reading;
+      if (!ean) return;
+      $('eanCamera').classList.add('found'); navigator.vibrate?.(80);
+      for (const k of FIELDS) $(k).value = ''; $('located').checked = false; $('q').value = ean;
+      const hit = items.find(p => (p.eans || [p.ean]).includes(ean));
+      selected = hit ? hit.sku + hit.ean : null;
+      render();
+      if (!hit) $('selection').textContent = `EAN ${ean} není v katalogu a nikdo ho zatím nenaskenoval v zóně.`;
+      $('plan').scrollIntoView({behavior: 'smooth', block: 'center'});
+    } catch (error) {
+      $('selection').textContent = 'Skenování EAN nejde spustit: ' + (error.name === 'NotAllowedError' ? 'povolte přístup ke kameře v nastavení prohlížeče.' : error.message);
+    } finally { scanning = null; $('eanCamera').hidden = true; $('scanEan').disabled = false; }
+  }
+  $('scanEan').addEventListener('click', scanEan);
+  $('eanClose').addEventListener('click', () => scanning?.abort());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) scanning?.abort(); });
   $('filters').addEventListener('input', render);
   $('filters').addEventListener('submit', e => { e.preventDefault(); $('q').blur(); });
   $('filters').addEventListener('reset', () => setTimeout(() => { selected = null; render(); }));

@@ -96,6 +96,10 @@ node tools/data.mjs polohy export-ze-skeneru.csv         # public/data/polohy.js
 
 Po nasazení je uvidí všichni stejně. Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
 
+### Skenovat EAN v Najdi
+
+Vedle hledání je tlačítko **Skenovat EAN**. Otevře zadní kameru, přečte EAN z krabice (EAN-13 nebo EAN-8 ve žlutém rámečku) a kameru hned vypne. Do hledání doplní EAN, vybere regál a na mapě vyznačí všechny zóny, kde leží (nejnovější první). EAN, který není v katalogu a nikdo ho nenaskenoval v zóně, aplikace ohlásí. Funguje na samostatné stránce `regaly.html` i v panelu Najdi uvnitř skenovací aplikace (iframe má `allow="camera"`). Čte stejná čtečka jako skener (`src/ean-camera.js`, BarcodeDetector nebo zxing worker). Test: `npm run test:najdi-sken`.
+
 ## Import regálů ze souboru
 
 V aplikaci je panel „Import regálů ze souboru · Excel, CSV“. Přijme:
@@ -123,7 +127,7 @@ Jak import probíhá:
 
 ## Sdílení poloh mezi telefony (Vercel)
 
-Všechny telefony vidí v Najdi regál totožné polohy ze serveru. Každý telefon ukládá scany nejdřív u sebe a kopie scanů se zónou posílá na server (`POST /api/scany`): hned po scanu, každých 30 s a po návratu signálu. Najdi regál čte `GET /api/polohy` každých 20 s. Neodeslané scany vidí jen telefon, který je naskenoval, s označením „čeká na odeslání“. Na server jde jen EAN, zóna, čas, id scanu a id telefonu, fotky zůstávají v telefonu. Server scany jen připisuje (každý scan se zapíše jednou, opakované odeslání nic nezdvojí).
+Všechny telefony vidí v Najdi regál totožné polohy ze serveru. Každý telefon ukládá scany nejdřív u sebe a kopie scanů se zónou (ze štítku zóny i z „Jsem tady“ na mapě; odhad z kroků se nesdílí) posílá na server (`POST /api/scany`): hned po scanu, každých 30 s a po návratu signálu. Najdi regál čte `GET /api/polohy` každých 20 s. Neodeslané scany vidí jen telefon, který je naskenoval, s označením „čeká na odeslání“. Na server jde jen EAN, zóna, čas, id scanu a id telefonu, fotky zůstávají v telefonu. Server scany jen připisuje (každý scan se zapíše jednou, opakované odeslání nic nezdvojí).
 
 Kód: `server/sync.js` (logika a ověření), `server/redis-store.js` (úložiště Upstash Redis), `api/scany.js`, `api/polohy.js`, `api/produkty.js` (Vercel Functions), `src/share.js` (telefon).
 
