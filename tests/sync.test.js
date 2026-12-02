@@ -64,16 +64,20 @@ test('HTTP: code required, POST then GET, bad input answered with 400, missing s
 
 test('Redis store adapter: scans are written only once (HSETNX), summary kept apart', async () => {
   const {redisStore} = await import('../server/redis-store.js');
-  const hash = new Map(), kv = new Map(), products = new Map();
+  const hash = new Map(), kv = new Map(), products = new Map(), calls = {pipeline: 0, hmget: 0};
   const fake = {
     hget: async (h, f) => hash.get(f) ?? null, hsetnx: async (h, f, v) => (hash.has(f) ? 0 : (hash.set(f, v), 1)),
     hkeys: async () => [...hash.keys()], get: async k => kv.get(k) ?? null, set: async (k, v) => { kv.set(k, v); return 'OK'; },
+    hmget: async (h, ...fields) => { calls.hmget++; const o = Object.fromEntries(fields.map(f => [f, hash.get(f) ?? null])); return Object.values(o).every(v => v === null) ? null : o; },
+    pipeline: () => { const ops = []; return {hsetnx: (h, f, v) => ops.push([f, v]), exec: async () => { calls.pipeline++; return ops.map(([f, v]) => (hash.has(f) ? 0 : (hash.set(f, v), 1))); }}; },
     hset: async (h, obj) => { for (const [f, v] of Object.entries(obj)) products.set(f, v); return 1; }, hgetall: async () => products.size ? Object.fromEntries(products) : null,
   };
   const store = redisStore(fake);
   const s = {id: 'aaaaaaaa-1', ean: '8594231412920', zone: 'B1', cell: 5, at: '2026-11-24T10:00:00.000Z', planId: 'dxf-2026-11-24c', deviceId: null};
   assert.deepEqual(await saveScans(store, [s, s]), {added: 1, duplicates: 1});
+  assert.equal(calls.pipeline, 1, 'one round trip for the whole batch');
   assert.deepEqual((await positions(store, {planId: 'dxf-2026-11-24c', cell: 5})).items['8594231412920'].map(z => z.zone), ['B1']);
+  assert.equal(calls.hmget, 1);
   assert.equal(hash.size, 1); assert.ok([...kv.keys()].every(k => k.startsWith('ean-scan:souhrn/')));
   assert.deepEqual((await positions(store, {planId: 'dxf-2026-11-24c', cell: 5})).products, {});
   await store.put('produkt/4006381333931', {ean: '4006381333931', name: 'Nový regál', sku: 'N1', at: 'x'});
@@ -98,4 +102,20 @@ test('imported products: validated, names cleaned, newer import replaces the nam
   const get = await (await handle(req('GET', '/api/polohy?plan=nacrt-2026-11-25g&bunka=5'), store, CODE)).json();
   assert.deepEqual(get.products, {'4006381333931': {name: 'Nový název', sku: 'N1'}});
   assert.equal(get.scans, 0);
+});
+
+test('15 000 imported scans: 30 batches of 500 accepted, positions summarised in chunks, a resend adds nothing', async () => {
+  const store = memoryStore(), zones = ['B1', 'B2', 'C5', 'D7', 'A3'];
+  const ean = i => { const base = String(400000000000 + i); const d = [...base].map(Number); const sum = d.reverse().reduce((s, n, k) => s + n * (k % 2 === 0 ? 3 : 1), 0); return base + (10 - sum % 10) % 10; };
+  const all = Array.from({length: 15000}, (_, i) => scan(`imp-${String(i).padStart(8, '0')}`, ean(i % 7000), zones[i % 5], '2026-12-02T10:00:00Z'));
+  let added = 0;
+  for (let i = 0; i < all.length; i += MAX_BATCH) {
+    const res = await handle(req('POST', '/api/scany', {body: all.slice(i, i + MAX_BATCH)}), store, CODE);
+    assert.equal(res.status, 200); added += (await res.json()).added;
+  }
+  assert.equal(added, 15000);
+  const p = await (await handle(req('GET', '/api/polohy?plan=dxf-2026-11-24c&bunka=5'), store, CODE)).json();
+  assert.equal(p.scans, 15000); assert.equal(Object.keys(p.items).length, 7000);
+  const again = await (await handle(req('POST', '/api/scany', {body: all.slice(0, MAX_BATCH)}), store, CODE)).json();
+  assert.deepEqual([again.added, again.duplicates], [0, 500], 'a resend through the API adds nothing');
 });

@@ -54,8 +54,8 @@ export function push() {
   return running ??= (async () => {
     try {
       const {list, cell} = await pending();
-      for (let i = 0; i < list.length; i += 200) {
-        const batch = list.slice(i, i + 200).map(s => ({id: s.id, ean: s.ean, zone: s.location.zone, cell, at: s.at, planId: GARAGE.planId, deviceId: s.deviceId}));
+      for (let i = 0; i < list.length; i += 500) {
+        const batch = list.slice(i, i + 500).map(s => ({id: s.id, ean: s.ean, zone: s.location.zone, cell, at: s.at, planId: GARAGE.planId, deviceId: s.deviceId}));
         const result = await request('./api/scany', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(batch)});
         const done = new Set([...((await getMeta(SENT)) || []), ...result.accepted, ...result.rejected.filter(Boolean)]);
         await setMeta(SENT, [...done]);

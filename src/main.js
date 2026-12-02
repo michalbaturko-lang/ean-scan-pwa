@@ -7,7 +7,7 @@ import {shelfPhoto} from './shelf-photo.js';
 import {createFeedback} from './feedback.js';
 import { validEan, ScanGate, csv } from './core.js';
 import {parseZonePayload} from './zones.js';
-import { openStore, saveScan, allScans, deviceIdentity, getMeta, setMeta } from './store.js';
+import { openStore, saveScan, saveScans, allScans, deviceIdentity, getMeta, setMeta } from './store.js';
 const $ = id => document.getElementById(id);
 const video = $('video'), gate = new ScanGate();
 let rows = [], deviceId, stream, running = false, starting = false, generation = 0, worker, pending, detector, wake, decoderFailures = 0;
@@ -132,11 +132,15 @@ $('importFile').onchange=async()=>{
 $('importCancel').onclick=()=>{importPlan=null;$('importFile').value='';importShow([]);};
 $('importConfirm').onclick=async()=>{
   if(!importPlan)return;const {plan,name}=importPlan;importPlan=null;$('importConfirm').hidden=true;$('importCancel').hidden=true;
-  let saved=0,already=0,failed=0;
+  let saved=0,already=0,failed=0;const scans=[];
   for(const p of plan.positions){
     const location=inventoryMap.zoneLocation(p.zone);if(!location){failed++;continue;}
-    const scan={id:p.id||crypto.randomUUID(),ean:p.ean,at:p.at,deviceId,source:'import',location,photo:null,photoAt:null,photoKind:null};
-    try{await saveScan(scan);rows.push(scan);saved++;}catch(error){if(error?.name==='ConstraintError')already++;else failed++;}
+    scans.push({id:p.id||crypto.randomUUID(),ean:p.ean,at:p.at,deviceId,source:'import',location,photo:null,photoAt:null,photoKind:null});
+  }
+  // In batches (one database transaction each), so 15 000+ rows stay quick and progress is visible.
+  for(let i=0;i<scans.length;i+=2000){
+    const batch=scans.slice(i,i+2000);importShow([['p',`Ukládám ${i}/${scans.length}…`]]);
+    try{const r=await saveScans(batch);rows.push(...r.saved);saved+=r.saved.length;already+=r.duplicates;}catch{failed+=batch.length;}
   }
   rows.sort((a,b)=>a.at.localeCompare(b.at));render();inventoryMap.refresh();
   let productsOk=true;if(plan.products.length)await addProducts(plan.products).catch(()=>{productsOk=false;});

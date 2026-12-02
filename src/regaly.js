@@ -86,8 +86,10 @@ async function finder() {
     history.replaceState(null, '', next.size ? '?' + next : location.pathname);
 
     const filtered = FIELDS.some(k => $(k).value) || $('located').checked;
-    $('count').textContent = list.length ? `Nalezeno ${list.length} ${list.length === 1 ? 'druh' : list.length < 5 ? 'druhy' : 'druhů'} regálů.` : 'Nic nenalezeno. Zkuste méně filtrů.';
-    $('results').replaceChildren(...list.map(p => {
+    // With tens of thousands of imported EANs only the first rows are drawn (phones stay fast); the map still shows all.
+    const SHOWN = 200;
+    $('count').textContent = (list.length ? `Nalezeno ${list.length} ${list.length === 1 ? 'druh' : list.length < 5 ? 'druhy' : 'druhů'} regálů.` : 'Nic nenalezeno. Zkuste méně filtrů.') + (list.length > SHOWN ? ` Zobrazuji prvních ${SHOWN}, upřesněte hledání (název, rozměr nebo EAN).` : '');
+    $('results').replaceChildren(...list.slice(0, SHOWN).map(p => {
       const id = p.sku + p.ean, zones = zonesOf.get(p);
       const li = el('li', id === selected ? 'selected' : '');
       const button = el('button', 'item'); button.type = 'button'; button.setAttribute('aria-pressed', String(id === selected));
