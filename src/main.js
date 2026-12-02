@@ -123,6 +123,8 @@ $('importFile').onchange=async()=>{
     const plan=planImport(rows,{zones:inventoryMap.zoneCodes(),known:await catalogEans()});
     const lines=[['p',`${source} · ${rows.length} ${plural(rows.length,'řádek','řádky','řádků')}: ${plan.positions.length} ${plural(plan.positions.length,'poloha','polohy','poloh')} regálů, ${plan.products.length} ${plural(plan.products.length,'nový produkt','nové produkty','nových produktů')} mimo katalog.`,'import-summary']];
     if(plan.appExport)lines.push(['p','Export z EAN Scan: beru jen scany se zónou. Zóny ze starší mapy mohou znamenat jiné místo.']);
+    if(!plan.columns.zone)lines.push(['p','Sloupec se zónou jsem v souboru nenašel. Pojmenujte ho např. „Zóna“, „Zóny“, „Poloha“ nebo „Umístění“ (víc zón v buňce oddělte čárkou).','import-error']);
+    else if(plan.knownWithoutZone)lines.push(['p',`${plan.knownWithoutZone} ${plural(plan.knownWithoutZone,'regál z katalogu nemá','regály z katalogu nemají','regálů z katalogu nemá')} vyplněnou zónu, ty se přeskočí.`]);
     if(plan.errors.length)lines.push(['p',`${plan.errors.length} ${plural(plan.errors.length,'řádek','řádky','řádků')} nepůjde importovat:`,'import-error'],['ul',plan.errors.slice(0,8).map(e=>`řádek ${e.line}: ${e.message}`)]);
     if(plan.errors.length>8)lines.push(['p',`… a dalších ${plan.errors.length-8}.`]);
     if(!plan.positions.length&&!plan.products.length){importShow([...lines,['p','Není co importovat.','import-error']]);return;}
