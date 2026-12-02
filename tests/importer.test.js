@@ -75,5 +75,17 @@ test('helpers: EAN leading zero restored, zone written loosely, columns detected
   assert.throws(() => planImport([{Zóna: 'B1'}], {zones}), /chybí sloupec s EAN/);
   assert.throws(() => planImport([], {zones}), /žádné řádky/);
   assert.throws(() => readTable('stary.xls', strToU8('x')), /\.xls/);
-  assert.throws(() => readTable('velky.csv', new Uint8Array(6 * 1024 * 1024)), /příliš velký/);
+  assert.throws(() => readTable('velky.csv', new Uint8Array(21 * 1024 * 1024)), /příliš velký/);
+});
+
+test('15 000 rows (user minimum) are planned; over 20 000 refused with a clear message', () => {
+  const ean = i => { const base = String(400000000000 + i); const d = [...base].map(Number); const sum = d.reverse().reduce((s, n, k) => s + n * (k % 2 === 0 ? 3 : 1), 0); return base + (10 - sum % 10) % 10; };
+  const codes = [...zones];
+  const text = 'EAN;Zóna\n' + Array.from({length: 15000}, (_, i) => `${ean(i)};${codes[i % codes.length]}`).join('\n');
+  const started = performance.now();
+  const {rows} = readTable('velky.csv', strToU8(text));
+  const plan = planImport(rows, {zones, now: NOW});
+  assert.equal(rows.length, 15000); assert.equal(plan.positions.length, 15000); assert.deepEqual(plan.errors, []);
+  assert.ok(performance.now() - started < 3000, 'reads and checks 15 000 rows within 3 s');
+  assert.throws(() => planImport(Array(20001).fill({EAN: '96385074', Zóna: 'B1'}), {zones}), /nejvýš 20000/);
 });

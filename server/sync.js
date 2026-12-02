@@ -56,9 +56,11 @@ async function productNames(store) {
 }
 
 const keyOf = s => `scan/${s.at}_${s.id}`;
+// addMany (one round trip for the batch) when the store has it.
 export async function saveScans(store, scans, receivedAt = new Date().toISOString()) {
-  let added = 0;
-  for (const s of scans) if (await store.add(keyOf(s), {...s, receivedAt})) added++;
+  const entries = scans.map(s => [keyOf(s), {...s, receivedAt}]);
+  const results = store.addMany ? await store.addMany(entries) : await Promise.all(entries.map(([k, v]) => store.add(k, v)));
+  const added = results.filter(Boolean).length;
   return {added, duplicates: scans.length - added};
 }
 
@@ -68,8 +70,12 @@ export async function positions(store, {planId, cell}) {
   const summaryKey = `souhrn/${planId}/${cell}`;
   const summary = (await store.get(summaryKey)) || {upTo: '', items: {}, scans: 0};
   const keys = (await store.list('scan/')).filter(k => k > summary.upTo).sort();
-  for (const key of keys) {
-    const s = await store.get(key);
+  const records = [];
+  for (let i = 0; i < keys.length; i += 500) {
+    const chunk = keys.slice(i, i + 500);
+    records.push(...(store.getMany ? await store.getMany(chunk) : await Promise.all(chunk.map(k => store.get(k)))));
+  }
+  for (const s of records) {
     if (!s || s.planId !== planId || s.cell !== cell) continue;
     const zones = summary.items[s.ean] ??= [];
     const hit = zones.find(z => z.zone === s.zone);
@@ -120,6 +126,8 @@ export function memoryStore() {
     async add(key, value) { if (data.has(key)) return false; data.set(key, structuredClone(value)); return true; },
     async put(key, value) { data.set(key, structuredClone(value)); },
     async list(prefix) { return [...data.keys()].filter(k => k.startsWith(prefix)); },
+    async addMany(entries) { const out = []; for (const [k, v] of entries) out.push(await this.add(k, v)); return out; },
+    async getMany(keys) { return Promise.all(keys.map(k => this.get(k))); },
     async getAll(prefix) { return Object.fromEntries([...data].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v)])); },
   };
 }

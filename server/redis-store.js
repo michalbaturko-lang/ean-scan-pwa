@@ -11,6 +11,14 @@ export function redisStore(redis = Redis.fromEnv()) {
     add: async (key, value) => (await redis.hsetnx(SCANS, key, value)) === 1,
     put: (key, value) => key.startsWith('produkt/') ? redis.hset(PRODUCTS, {[key]: value}) : redis.set(PREFIX + key, value),   // summary cache or product name
     getAll: async prefix => prefix === 'produkt/' ? (await redis.hgetall(PRODUCTS)) || {} : {},
+    // Batches: one pipeline of HSETNX (each scan still written only if new), one HMGET per chunk of keys.
+    addMany: async entries => {
+      if (!entries.length) return [];
+      const p = redis.pipeline();
+      for (const [key, value] of entries) p.hsetnx(SCANS, key, value);
+      return (await p.exec()).map(r => r === 1);
+    },
+    getMany: async keys => { if (!keys.length) return []; const got = (await redis.hmget(SCANS, ...keys)) || {}; return keys.map(k => got[k] ?? null); },
     list: async prefix => (await redis.hkeys(SCANS)).filter(k => k.startsWith(prefix)),
   };
 }

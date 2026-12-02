@@ -27,6 +27,21 @@ function saveScanNow(scan) {
     tx.onabort = () => reject(tx.error || Error('Uložení přerušeno'));
   });
 }
+// Many scans in one transaction (file import). A scan whose id is already stored is skipped, not an error.
+function saveScansNow(list) {
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction('scans', 'readwrite'), store = tx.objectStore('scans'), saved = [];
+    let duplicates = 0;
+    for (const scan of list) {
+      const req = store.add(scan);
+      req.onsuccess = () => saved.push(scan);
+      req.onerror = event => { if (req.error?.name === 'ConstraintError') { event.preventDefault(); event.stopPropagation(); duplicates++; } };
+    }
+    tx.oncomplete = () => resolve({saved, duplicates});
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || Error('Uložení přerušeno'));
+  });
+}
 function allScansNow() {
   return new Promise((resolve, reject) => {
     const req = database.transaction('scans').objectStore('scans').index('at').getAll();
@@ -64,5 +79,5 @@ function setMetaNow(key,value) {
   });
 }
 
-export const saveScan = after(saveScanNow), allScans = after(allScansNow), deviceIdentity = after(deviceIdentityNow),
+export const saveScan = after(saveScanNow), saveScans = after(saveScansNow), allScans = after(allScansNow), deviceIdentity = after(deviceIdentityNow),
   getMeta = after(getMetaNow), metaKeys = after(metaKeysNow), setMeta = after(setMetaNow);

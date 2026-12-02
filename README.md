@@ -119,7 +119,7 @@ Jak import probíhá:
 - **Polohy:** každá dvojice EAN + zóna se uloží jako scan v zóně (zdroj `import`, bez fotky) a se sdílením se odešle na server jako běžný scan.
 - **Nové produkty:** EAN mimo katalog s názvem nebo kódem se uloží jako produkt. Na serveru (`/api/produkty`) je pak vidí všechny telefony v Najdi i se jménem; rozměry se doplní z kódu produktu.
 - **Excel a nuly na začátku:** EAN, kterému Excel smazal úvodní nulu, se opraví, pokud pak sedí kontrolní číslice.
-- **Limity:** nejvýš 5 MB a 5000 řádků. Starý formát .xls je potřeba uložit jako .xlsx nebo CSV.
+- **Limity:** nejvýš 20 MB a 20 000 řádků (požadavek: aspoň 15 000). Telefon ukládá import po dávkách 2000 v jedné transakci, na server se posílá po 500 a server zapisuje i čte po dávkách (Upstash pipeline / HMGET). Test `npm run test:import-large` (15 000 řádků, s `THROTTLE=6` i se zpomaleným procesorem). Seznam v Najdi kreslí prvních 200 výsledků, mapa ukazuje všechny. Starý formát .xls je potřeba uložit jako .xlsx nebo CSV.
 
 ## Sdílení poloh mezi telefony (Vercel)
 

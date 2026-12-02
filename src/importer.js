@@ -4,7 +4,8 @@ import {unzipSync, strFromU8} from 'fflate';
 import {parseCsv} from './catalog.js';
 import {validEan} from './core.js';
 
-export const MAX_FILE_BYTES = 5 * 1024 * 1024, MAX_ROWS = 5000;
+// Limits (user 2. 12. 2026: at least 15 000 rows): 20 000 rows, 20 MB.
+export const MAX_FILE_BYTES = 20 * 1024 * 1024, MAX_ROWS = 20000;
 
 // UTF-8 first; files saved by Czech Excel as CSV are often windows-1250.
 export function decodeText(bytes) {
@@ -50,7 +51,7 @@ const objects = table => {
 
 // File (name + bytes) → {rows: [{header: value}], source}. ZIP = the app's photo export, its CSV is used.
 export function readTable(name, bytes) {
-  if (bytes.length > MAX_FILE_BYTES) throw RangeError('Soubor je příliš velký (nejvýš 5 MB).');
+  if (bytes.length > MAX_FILE_BYTES) throw RangeError('Soubor je příliš velký (nejvýš 20 MB).');
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (zip && /\.xlsx$/i.test(name)) return {rows: objects(readXlsx(bytes)), source: 'Excel'};
   if (zip) {
