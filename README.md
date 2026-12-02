@@ -109,7 +109,7 @@ Sloupce se poznají podle názvu (velikost písmen a diakritika nevadí):
 | Údaj | Názvy sloupců |
 |---|---|
 | EAN (povinné) | EAN, GTIN, Čárový kód |
-| Zóna | Zóna, Poloha, Umístění, Místo, Pozice |
+| Zóna | Zóna, Zóny, Poloha, Umístění, Místo, Pozice (víc zón v buňce oddělte čárkou, např. „C21, C22“) |
 | Název | Název, Název produktu, Produkt, Popis |
 | Kód | Kód produktu, SKU, Kód |
 

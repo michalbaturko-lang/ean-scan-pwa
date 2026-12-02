@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {zipSync, strToU8} from 'fflate';
-import {readTable, readXlsx, planImport, normalizeEan, normalizeZone, detectColumns, decodeText} from '../src/importer.js';
+import {readTable, readXlsx, planImport, normalizeEan, normalizeZone, splitZones, detectColumns, decodeText} from '../src/importer.js';
 import {GARAGE, zoneGrid} from '../src/zones.js';
 import {csv} from '../src/core.js';
 
@@ -88,4 +88,23 @@ test('15 000 rows (user minimum) are planned; over 20 000 refused with a clear m
   assert.equal(rows.length, 15000); assert.equal(plan.positions.length, 15000); assert.deepEqual(plan.errors, []);
   assert.ok(performance.now() - started < 3000, 'reads and checks 15 000 rows within 3 s');
   assert.throws(() => planImport(Array(20001).fill({EAN: '96385074', Zóna: 'B1'}), {zones}), /nejvýš 20000/);
+});
+
+test('overview export with a "Zóny" column and several zones per cell (user file 2. 12. 2026)', () => {
+  const rows = [
+    {'EAN': '8594231412920', 'Kód produktu': '220906061050Z', 'Zóny': 'C21, C22', 'Počet zón': '2', 'Počet skenů': '2', 'Poznámka': ''},
+    {'EAN': '8594231412623', 'Kód produktu': '2401205061050BLACK', 'Zóny': 'A13; c 10', 'Počet zón': '2', 'Počet skenů': '2', 'Poznámka': ''},
+    {'EAN': '4006381333931', 'Kód produktu': '', 'Zóny': 'D11', 'Počet zón': '1', 'Počet skenů': '1', 'Poznámka': 'není v seznamu produktů'},
+    {'EAN': '96385074', 'Kód produktu': 'X1', 'Zóny': 'B3, Z99', 'Počet zón': '2', 'Počet skenů': '2', 'Poznámka': ''},
+  ];
+  assert.equal(detectColumns(Object.keys(rows[0])).zone, 'Zóny');
+  const plan = planImport(rows, {zones, known: new Set(['8594231412920', '8594231412623']), now: NOW});
+  assert.deepEqual(plan.positions.map(p => p.ean.slice(-4) + '→' + p.zone), ['2920→C21', '2920→C22', '2623→A13', '2623→C10', '3931→D11', '5074→B3']);
+  assert.deepEqual(plan.errors, [{line: 5, message: 'Zóna „Z99“ na mapě skladu není.'}], 'a wrong zone does not drop the good one in the same cell');
+  assert.deepEqual(splitZones('C21,C22 , D1'), ['C21', 'C22', 'D1']); assert.deepEqual(splitZones('B3 B4'), ['B3', 'B4']); assert.deepEqual(splitZones('c 5'), ['c 5']); assert.deepEqual(splitZones(''), []);
+});
+
+test('no zone column: nothing to import is explained, catalogue rows without zone are counted', () => {
+  const plan = planImport([{'EAN': '8594231412920', 'Kód produktu': 'A'}, {'EAN': '8594231412623', 'Kód produktu': 'B'}], {zones, known: new Set(['8594231412920', '8594231412623'])});
+  assert.equal(plan.columns.zone, null); assert.equal(plan.positions.length, 0); assert.equal(plan.knownWithoutZone, 2);
 });

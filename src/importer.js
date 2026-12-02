@@ -68,7 +68,7 @@ export function readTable(name, bytes) {
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const COLUMNS = {
   ean: ['ean', 'gtin', 'ean kod', 'ean13', 'ean 13', 'carovy kod', 'carovy kod ean', 'barcode'],
-  zone: ['zone', 'zona', 'poloha', 'umisteni', 'lokace', 'misto', 'pozice', 'zona skladu'],
+  zone: ['zone', 'zones', 'zona', 'zony', 'zona skladu', 'zony skladu', 'poloha', 'polohy', 'umisteni', 'lokace', 'misto', 'mista', 'pozice'],
   name: ['nazev', 'name', 'produkt', 'nazev produktu', 'popis', 'regal'],
   sku: ['sku', 'kod produktu', 'kod', 'katalogove cislo', 'cislo produktu'],
   at: ['scanned at utc', 'datum', 'cas', 'naskenovano'],
@@ -89,6 +89,14 @@ export function normalizeEan(value) {
   return null;
 }
 export const normalizeZone = value => String(value ?? '').toUpperCase().replace(/[\s\-_.]+/g, '');
+// One cell may hold several zones ("C21, C22", "A13; C10", "B3 B4"); a single loosely written code ("c 5") stays one.
+export function splitZones(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return [];
+  const parts = text.split(/[,;/|\n]+/).map(p => p.trim()).filter(Boolean);
+  return parts.flatMap(p => /^[A-Za-z]{1,2}[\s\-_.]*\d+(\s+[A-Za-z]{1,2}[\s\-_.]*\d+)+$/.test(p) && !/^[A-Za-z]{1,2}\s+\d+$/.test(p)
+    ? p.match(/[A-Za-z]{1,2}[\-_.]?\d+/g) : [p]);
+}
 
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -102,7 +110,7 @@ export function planImport(rows, {zones, known = new Set(), now = new Date().toI
   if (!col.ean) throw Error('V souboru chybí sloupec s EAN (např. „EAN“). Zkontrolujte první řádek tabulky.');
   const appExport = rows[0].location_method !== undefined && rows[0].scan_id !== undefined;
   const positions = new Map(), products = new Map(), errors = [];
-  let skipped = 0;
+  let skipped = 0, knownWithoutZone = 0;
   rows.forEach((r, i) => {
     const line = i + 2, rawEan = r[col.ean], rawZone = col.zone ? r[col.zone] : '';
     if (appExport && r.location_method !== 'zone') { skipped++; return; }
@@ -111,13 +119,17 @@ export function planImport(rows, {zones, known = new Set(), now = new Date().toI
     if (!ean) { errors.push({line, message: `EAN „${clean(rawEan, 20)}“ není platný (8 nebo 13 číslic s kontrolní číslicí).`}); return; }
     const name = col.name ? clean(r[col.name], 120) : '', sku = col.sku ? clean(r[col.sku], 40) : '';
     if ((name || sku) && !known.has(ean)) products.set(ean, {ean, name: name || `Regál ${sku}`, sku});
-    const zone = normalizeZone(rawZone);
-    if (!zone) { if (!name && !sku) errors.push({line, message: `U EAN ${ean} chybí zóna.`}); return; }
-    if (!zones.has(zone)) { errors.push({line, message: `Zóna „${clean(rawZone, 12)}“ na mapě skladu není.`}); return; }
+    const parts = splitZones(rawZone);
+    if (!parts.length) { if (!name && !sku) errors.push({line, message: `U EAN ${ean} chybí zóna.`}); else if (known.has(ean)) knownWithoutZone++; return; }
     const at = col.at && !Number.isNaN(Date.parse(r[col.at])) && Date.parse(r[col.at]) <= Date.parse(now) ? new Date(r[col.at]).toISOString() : now;
-    const id = col.id && ID.test(r[col.id] || '') ? r[col.id] : null;
-    const key = ean + '|' + zone;
-    if (!positions.has(key) || (positions.get(key).at < at)) positions.set(key, {ean, zone, at, id, line});
+    // The app's export id belongs to one scan, so it is kept only when the row names exactly one zone.
+    const id = col.id && parts.length === 1 && ID.test(r[col.id] || '') ? r[col.id] : null;
+    for (const part of parts) {
+      const zone = normalizeZone(part);
+      if (!zones.has(zone)) { errors.push({line, message: `Zóna „${clean(part, 12)}“ na mapě skladu není.`}); continue; }
+      const key = ean + '|' + zone;
+      if (!positions.has(key) || (positions.get(key).at < at)) positions.set(key, {ean, zone, at, id, line});
+    }
   });
-  return {positions: [...positions.values()], products: [...products.values()], errors, skipped, appExport, columns: col};
+  return {positions: [...positions.values()], products: [...products.values()], errors, skipped, knownWithoutZone, appExport, columns: col};
 }
