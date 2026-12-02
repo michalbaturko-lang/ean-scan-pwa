@@ -79,10 +79,14 @@ export function zonesOfItem(item, locations) {
   return Object.values(merged).flat().reduce((acc, z) => { const hit = acc.find(x => x.zone === z.zone); if (hit) { hit.count += z.count; if (z.at > hit.at) hit.at = z.at; } else acc.push({...z}); return acc; }, []).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-// Zone sightings from the app's CSV export (location_method "zone"). Only one map is used: the given mapId or,
+// A scan says where a product lies when its zone is reliable: placed by the zone tag ("zone") or by tapping
+// "Jsem tady" on the map ("manual", zone of the tapped point). A step estimate (experimental) does not count.
+export const placedInZone = (method, zone) => (method === 'zone' || method === 'manual') && /^[A-Z]{1,2}[1-9]\d{0,2}$/.test(zone || '');
+
+// Zone sightings from the app's CSV export (location_method "zone" or "manual"). Only one map is used: the given mapId or,
 // by default, the map of the newest zone scan, so scans made against an older floor plan do not mix in.
 export function locationsFromRows(rows, {mapId = null} = {}) {
-  const zoned = rows.filter(r => r.location_method === 'zone' && r.zone && r.ean && r.scanned_at_utc);
+  const zoned = rows.filter(r => placedInZone(r.location_method, r.zone) && r.ean && r.scanned_at_utc);
   if (!zoned.length) return {mapId, items: {}};
   const map = mapId ?? zoned.reduce((a, b) => (b.scanned_at_utc > a.scanned_at_utc ? b : a)).map_id;
   return {mapId: map, items: sightings(zoned.filter(r => r.map_id === map).map(r => ({ean: r.ean, zone: r.zone, at: r.scanned_at_utc})))};
@@ -90,7 +94,7 @@ export function locationsFromRows(rows, {mapId = null} = {}) {
 // Scans as stored on the device (IndexedDB) → same shape. `map` is a map id or a predicate over map ids.
 export function locationsFromScans(scans, map) {
   const ok = typeof map === 'function' ? map : id => id === map;
-  return sightings(scans.filter(s => s.location?.method === 'zone' && s.location.zone && ok(s.location.mapId)).map(s => ({ean: s.ean, zone: s.location.zone, at: s.at})));
+  return sightings(scans.filter(s => placedInZone(s.location?.method, s.location?.zone) && ok(s.location.mapId)).map(s => ({ean: s.ean, zone: s.location.zone, at: s.at})));
 }
 // ean → [{zone, at, count}] newest first, one entry per zone.
 function sightings(list) {

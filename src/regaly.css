@@ -35,3 +35,11 @@ footer a{color:#3f6a45;font-size:12px}
 .code-form{max-width:420px;margin:12px auto;text-align:left}
 .code-form label{font-size:12px}
 .code-form button{white-space:nowrap}
+
+.searchrow{display:flex;gap:8px;align-items:stretch}.searchrow input{flex:1 1 auto;min-width:0;width:auto}.searchrow button{white-space:nowrap;flex:0 0 auto;width:auto;min-width:0;padding-inline:14px}
+.ean-camera{position:relative;margin-top:10px;border-radius:14px;overflow:hidden;background:#000}
+.ean-camera video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.ean-strip{position:absolute;left:8%;right:8%;top:30%;height:40%;border:3px solid #f2c14e;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+.ean-camera p{position:absolute;left:0;right:0;bottom:70px;margin:0;padding:0 12px;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 3px #000}
+.ean-camera button{position:absolute;left:50%;bottom:10px;transform:translateX(-50%)}
+.ean-camera.found .ean-strip{border-color:#5fd068}
