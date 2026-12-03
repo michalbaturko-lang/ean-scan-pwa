@@ -91,10 +91,10 @@ Data jsou dva soubory ve `public/data/`, sestavené na počítači:
 
 ```bash
 node tools/data.mjs katalog ../data/nase-produkty.csv ../data/produkty-ean-2026-11-24.csv   # public/data/regaly.json, bez cen; všechny EAN z krabic, produkty mimo e-shop s rozměry z kódu SKU
-node tools/data.mjs polohy export-ze-skeneru.csv         # public/data/polohy.json, jen nejnovější mapa
+node tools/data.mjs polohy export-ze-skeneru.xlsx        # public/data/polohy.json (Excel, CSV i ZIP), jen nejnovější mapa; ukládá jen EAN, zónu a čas
 ```
 
-Po nasazení je uvidí všichni stejně. Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
+Po nasazení je uvidí všichni stejně, hned po otevření Najdi a bez kódu skladu (soubor je veřejně čitelný na adrese aplikace). Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
 
 ### Skenovat EAN v Najdi
 

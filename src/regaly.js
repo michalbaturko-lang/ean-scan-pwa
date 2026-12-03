@@ -59,7 +59,8 @@ async function finder() {
     const located = catalog.items.filter(p => zonesOf.get(p).length).length;
     const source = live.pending ? 'Načítám polohy…'
       : live.error ? `Polohy z tohoto telefonu se nepodařilo načíst (${live.error}).`
-      : !live.code ? `Sdílení se skladem je vypnuté: vidíte jen scany z tohoto telefonu (${standalone ? 'aplikace z plochy' : 'prohlížeč'}). Zadejte kód skladu níže.`
+      : !live.code ? (snapshotOk ? `Polohy regálů uložené v aplikaci, stav k ${new Date(snapshot.stateAt || snapshot.generatedAt).toLocaleDateString('cs')}, a scany z tohoto telefonu. Novější scany z ostatních telefonů uvidíte po zadání kódu skladu níže.`
+        : `Sdílení se skladem je vypnuté: vidíte jen scany z tohoto telefonu (${standalone ? 'aplikace z plochy' : 'prohlížeč'}). Zadejte kód skladu níže.`)
       : live.server?.live ? `Sdílené polohy ze serveru (stejné na všech telefonech), aktualizováno ${new Date(live.server.generatedAt).toLocaleTimeString('cs')}.`
       : `Server nedostupný (${live.server?.error || 'bez připojení'}) – zobrazuji poslední stažené polohy${live.server?.generatedAt ? ' z ' + new Date(live.server.generatedAt).toLocaleString('cs') : ''}.`;
     $('dataInfo').textContent = `${source}${waiting.size ? ` Čeká na odeslání z tohoto telefonu: ${waiting.size} ${waiting.size === 1 ? 'poloha' : 'polohy'} (ostatní je zatím nevidí).` : ''} Katalog: ${catalog.items.length} druhů regálů, polohu má ${located}.` + (extra.length ? ` Mimo katalog: ${extra.length} (${extra.filter(p => p.imported).length} z importu).` : '');

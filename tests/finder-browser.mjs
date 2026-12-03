@@ -2,11 +2,14 @@ import {chromium} from '@playwright/test';
 import bwipjs from 'bwip-js';
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
+import {startShareServer} from './share-server.mjs';
 // Whole warehouse flow on a simulated phone camera, twice: with normal storage and with storage that opens only after
 // 6 s (as seen on an iPhone). Zone tag → box EAN (an EAN printed on the box, not the e-shop one) → second zone and box →
 // the "Najdi regál" QR in the scanner → the finder lists both products with their zones and highlights them on the map.
 const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
-const base=process.env.EAN_TEST_URL||'http://127.0.0.1:4173';
+// Own server with an empty shipped snapshot, so only this test's scans are listed.
+const site=process.env.EAN_TEST_URL?null:await startShareServer({port:4188});
+const base=process.env.EAN_TEST_URL||site.url;
 mkdirSync('test-results',{recursive:true});
 const errors=[];
 const png=async(bcid,text,extra={})=>(await bwipjs.toBuffer({bcid,text,scale:bcid==='qrcode'?6:3,padding:12,...extra})).toString('base64');
@@ -85,4 +88,4 @@ try{
  await run('slow-storage',6000);
  assert.deepEqual(errors,[]);
  console.log('PASS: zone tag + box EAN (twice) → Najdi regál QR opens the in-app panel → both products listed with zones B1/D1, map highlights, filter by name and size; same with storage answering after 6 s (fallback map, zones kept); back to scanning keeps scans, a new scan shows at the next opening, survives reload; standalone page still works.');
-}catch(e){console.log('DIAGNOSTICS',errors,await globalThis.testPage?.locator('#feedback').innerText().catch(()=>''),await globalThis.testPage?.locator('#mapStatus').innerText().catch(()=>''),await globalThis.testPage?.locator('#dataInfo').innerText().catch(()=>''));throw e;}finally{await browser.close();}
+}catch(e){console.log('DIAGNOSTICS',errors,await globalThis.testPage?.locator('#feedback').innerText().catch(()=>''),await globalThis.testPage?.locator('#mapStatus').innerText().catch(()=>''),await globalThis.testPage?.locator('#dataInfo').innerText().catch(()=>''));throw e;}finally{await browser.close();await site?.close();}
