@@ -12,7 +12,8 @@
     "test:share": "node tests/share-browser.mjs",
     "test:import": "node tests/import-browser.mjs",
     "test:import-large": "node tests/import-large-browser.mjs",
-    "test:najdi-sken": "node tests/finder-scan-browser.mjs"
+    "test:najdi-sken": "node tests/finder-scan-browser.mjs",
+    "test:polohy": "node tests/snapshot-browser.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.8",
