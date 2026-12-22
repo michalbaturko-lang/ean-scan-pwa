@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCsv, catalogFromRows, locationsFromRows, locationsFromScans, mergeLocations, filterCatalog, facets} from '../src/catalog.js';
+import {parseCsv, catalogFromRows, locationsFromRows, locationsFromScans, mergeLocations, filterCatalog, facets, applyCorrections} from '../src/catalog.js';
 import {csv} from '../src/core.js';
 
 const CATALOG = 'sku,nazev,rada_odhad,vyska_cm,sirka_cm,hloubka_cm,polic,nosnost_kg,provedeni,barva,baleni_ks,cena_s_dph,dostupnost,gtin,url,nacteno\r\n' +
@@ -90,4 +90,16 @@ test('EAN list: box EANs join their SKU, off-shop SKUs are added, a shared EAN g
   assert.deepEqual(zonesOfItem(zinc, locs).map(z => z.zone), ['B2', 'A1']);
   assert.deepEqual(filterCatalog(items, {q: '8594231412999'}).map(p => p.sku), ['18090405875Z']);
   assert.deepEqual(filterCatalog(items, {located: true}, locs).map(p => p.sku), ['18090405875Z']);
+});
+
+test('hand corrections: move a product between zones, add a zone, bad rows refused', () => {
+  const cat = [{sku: 'A1SKU', eans: ['8594231412920', '8594231412623']}, {sku: 'B2SKU', eans: ['96385074']}];
+  const items = {'8594231412920': [{zone: 'C23', at: '2026-12-01T10:00:00.000Z', count: 2}], '8594231412623': [{zone: 'C23', at: '2026-11-30T10:00:00.000Z', count: 1}, {zone: 'A2', at: '2026-11-29T10:00:00.000Z', count: 1}]};
+  const zones = new Set(['C23', 'C25', 'A2', 'B11']);
+  const r = applyCorrections(items, [{kod: 'A1SKU', pridat: 'C25', odebrat: 'C23', datum: '2026-12-22'}, {kod: '96385074', pridat: 'B11', odebrat: '', datum: '2026-12-22'}], cat, {zones});
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.items, {'8594231412920': [{zone: 'C25', at: '2026-12-22T12:00:00.000Z', count: 1}], '8594231412623': [{zone: 'A2', at: '2026-11-29T10:00:00.000Z', count: 1}], '96385074': [{zone: 'B11', at: '2026-12-22T12:00:00.000Z', count: 1}]});
+  assert.equal(items['8594231412920'][0].zone, 'C23', 'input is not changed');
+  const bad = applyCorrections(items, [{kod: 'NOPE', pridat: 'C25', datum: '2026-12-22'}, {kod: 'A1SKU', pridat: 'Z99', datum: '2026-12-22'}, {kod: 'A1SKU', pridat: 'C25'}, {kod: 'A1SKU'}], cat, {zones});
+  assert.deepEqual(bad.problems.map(p => p.line), [2, 3, 4, 5]);
 });

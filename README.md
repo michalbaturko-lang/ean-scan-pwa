@@ -91,10 +91,11 @@ Data jsou dva soubory ve `public/data/`, sestavené na počítači:
 
 ```bash
 node tools/data.mjs katalog ../data/nase-produkty.csv ../data/produkty-ean-2026-11-24.csv   # public/data/regaly.json, bez cen; všechny EAN z krabic, produkty mimo e-shop s rozměry z kódu SKU
-node tools/data.mjs polohy export-ze-skeneru.xlsx        # public/data/polohy.json (Excel, CSV i ZIP), jen nejnovější mapa; ukládá jen EAN, zónu a čas
+node tools/data.mjs polohy export-ze-skeneru.xlsx        # public/data/polohy.json (Excel, CSV i ZIP), jen nejnovější mapa; ukládá jen EAN, zónu a čas;
+                                                         # navrch použije ruční úpravy z tools/polohy-upravy.csv
 ```
 
-Po nasazení je uvidí všichni stejně, hned po otevření Najdi a bez kódu skladu (soubor je veřejně čitelný na adrese aplikace). Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
+Ruční opravy poloh (např. podle papíru ze skladu) se píšou do `tools/polohy-upravy.csv` (sloupce `kod;pridat;odebrat;datum;poznamka`, kód produktu nebo EAN; `odebrat` vezme zónu všem EAN produktu, tak se zapisuje i přesun). Nástroj je použije při každém sestavení, takže je nový export nepřepíše; neznámý kód nebo zóna sestavení zastaví. Po nasazení je uvidí všichni stejně, hned po otevření Najdi a bez kódu skladu (soubor je veřejně čitelný na adrese aplikace). Telefon, který skenoval, k nim navíc přidá své vlastní scany. Polohy jsou aktuální jen k datu posledního exportu. Když se regál přestěhuje, stará zóna zůstane v seznamu, dokud se nevytvoří nový export (zobrazuje se datum posledního scanu).
 
 ### Skenovat EAN v Najdi
 
