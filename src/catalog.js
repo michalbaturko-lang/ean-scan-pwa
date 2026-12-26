@@ -108,6 +108,33 @@ function sightings(list) {
   for (const zones of Object.values(items)) zones.sort((a, b) => b.at.localeCompare(a.at));
   return items;
 }
+// Hand corrections on top of an export (tools/polohy-upravy.csv, columns kod;pridat;odebrat;datum;poznamka): kod is a
+// product code (SKU) or an EAN; odebrat takes those zones (comma separated) from every EAN of the product, pridat puts a
+// zone on its first EAN with the row's date. Rows that cannot be applied are returned as problems, never guessed.
+export function applyCorrections(items, rows, catalogItems, {zones}) {
+  const out = structuredClone(items), problems = [], applied = [];
+  const bySku = new Map(catalogItems.map(p => [p.sku, p])), byEan = new Map(catalogItems.flatMap(p => (p.eans || [p.ean]).map(e => [e, p])));
+  const split = v => String(v || '').toUpperCase().split(/[,;\s]+/).filter(Boolean);
+  rows.forEach((r, i) => {
+    const line = i + 2, code = String(r.kod || '').trim(), item = bySku.get(code) || byEan.get(code);
+    const eans = item ? (item.eans || [item.ean]) : /^\d{8}(\d{5})?$/.test(code) ? [code] : null;
+    const add = split(r.pridat), remove = split(r.odebrat), at = /^\d{4}-\d{2}-\d{2}$/.test(r.datum || '') ? `${r.datum}T12:00:00.000Z` : null;
+    const bad = [...add, ...remove].filter(z => !zones.has(z));
+    if (!eans) return problems.push({line, message: `Kód „${code}“ není v katalogu ani EAN.`});
+    if (bad.length) return problems.push({line, message: `Zóna ${bad.join(', ')} na mapě není.`});
+    if (add.length && !at) return problems.push({line, message: 'Chybí datum (RRRR-MM-DD).'});
+    if (!add.length && !remove.length) return problems.push({line, message: 'Řádek nic nemění.'});
+    for (const e of eans) if (out[e]) { out[e] = out[e].filter(z => !remove.includes(z.zone)); if (!out[e].length) delete out[e]; }
+    for (const zone of add) {
+      const holder = eans.find(e => out[e]?.some(z => z.zone === zone)) || eans[0];
+      const zs = out[holder] ??= [], hit = zs.find(z => z.zone === zone);
+      if (hit) { if (at > hit.at) hit.at = at; } else zs.push({zone, at, count: 1});
+      zs.sort((a, b) => b.at.localeCompare(a.at));
+    }
+    applied.push({line, code, add, remove});
+  });
+  return {items: out, applied, problems};
+}
 export function mergeLocations(...sources) {
   const all = [];
   for (const items of sources) for (const [ean, zones] of Object.entries(items || {})) for (const z of zones) for (let i = 0; i < z.count; i++) all.push({ean, zone: z.zone, at: z.at});
